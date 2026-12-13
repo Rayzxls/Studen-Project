@@ -1,11 +1,10 @@
 import { db } from "@/lib/db/client";
-import {
-  deriveLegacyAccountStatus,
-  type AccountStatus,
-} from "@/lib/account/status";
+import type { AccountStatus } from "@/lib/account/status";
+import { directoryWhere } from "./user-directory";
 
 export interface TeacherListParams {
   search?: string;
+  status?: AccountStatus;
   page?: number;
   pageSize?: number;
 }
@@ -43,23 +42,14 @@ export async function listTeachers(
   const search = params.search?.trim() ?? "";
 
   const where = {
-    user: { deletedAt: null },
-    ...(search
-      ? {
-          OR: [
-            { firstName: { contains: search, mode: "insensitive" as const } },
-            { lastName: { contains: search, mode: "insensitive" as const } },
-            { email: { contains: search, mode: "insensitive" as const } },
-          ],
-        }
-      : {}),
+    user: directoryWhere({ search, status: params.status, role: "TEACHER" }),
   };
 
   const [total, teachers] = await Promise.all([
     db.teacher.count({ where }),
     db.teacher.findMany({
       where,
-      orderBy: [{ firstName: "asc" }, { lastName: "asc" }],
+      orderBy: [{ firstName: "asc" }, { lastName: "asc" }, { userId: "asc" }],
       skip,
       take: pageSize,
       select: {
@@ -68,7 +58,13 @@ export async function listTeachers(
         lastName: true,
         email: true,
         user: {
-          select: { isActive: true, createdAt: true, profileImageId: true },
+          select: {
+            accountStatus: true,
+            email: true,
+            identifier: true,
+            createdAt: true,
+            profileImageId: true,
+          },
         },
         _count: { select: { courses: true } },
       },
@@ -80,11 +76,8 @@ export async function listTeachers(
       userId: t.userId,
       firstName: t.firstName,
       lastName: t.lastName,
-      email: t.email,
-      accountStatus: deriveLegacyAccountStatus({
-        isActive: t.user.isActive,
-        deletedAt: null,
-      }),
+      email: t.user.email ?? t.email,
+      accountStatus: t.user.accountStatus,
       createdAt: t.user.createdAt,
       hasAvatar: t.user.profileImageId !== null,
       courseCount: t._count.courses,

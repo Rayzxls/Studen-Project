@@ -1,3 +1,4 @@
+import { studentAssignment } from "@/lib/publishing/visibility";
 import type { Role } from "@prisma/client";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db/client";
@@ -309,7 +310,7 @@ export const assert = {
   }> {
     const session = await requireAuth();
     const assignment = await db.assignment.findUnique({
-      where: { id: assignmentId },
+      where: { id: assignmentId, cancelledAt: null, deletedAt: null },
       select: {
         id: true,
         courseOfferingId: true,
@@ -360,7 +361,7 @@ export const assert = {
   }> {
     const session = await requireAuth();
     const assignment = await db.assignment.findUnique({
-      where: { id: assignmentId },
+      where: { id: assignmentId, ...studentAssignment() },
       select: {
         id: true,
         courseOfferingId: true,
@@ -424,7 +425,7 @@ export const assert = {
   }> {
     const session = await requireAuth();
     const submission = await db.submission.findUnique({
-      where: { id: submissionId },
+      where: { id: submissionId, assignment: studentAssignment() },
       select: {
         id: true,
         status: true,
@@ -519,7 +520,7 @@ export const assert = {
     const session = await requireAuth();
     if (ownerType === "ASSIGNMENT") {
       const assignment = await db.assignment.findUnique({
-        where: { id: ownerId },
+        where: { id: ownerId, cancelledAt: null, deletedAt: null },
         select: { course: { select: { teacherId: true } } },
       });
       if (!assignment) {

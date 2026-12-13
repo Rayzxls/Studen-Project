@@ -1,0 +1,5 @@
+ALTER TABLE "Assignment" ADD COLUMN "draftedAt" TIMESTAMP(3),
+  ADD COLUMN "editedAt" TIMESTAMP(3), ADD COLUMN "cancelledAt" TIMESTAMP(3),
+  ADD COLUMN "deletedAt" TIMESTAMP(3);
+ALTER TABLE "Material" ADD COLUMN "draftedAt" TIMESTAMP(3), ADD COLUMN "editedAt" TIMESTAMP(3);
+ALTER TABLE "Announcement" ADD COLUMN "draftedAt" TIMESTAMP(3), ADD COLUMN "editedAt" TIMESTAMP(3);

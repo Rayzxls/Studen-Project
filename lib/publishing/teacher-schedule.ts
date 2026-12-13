@@ -9,7 +9,9 @@ interface TeacherPublishingItemBase {
   id: string;
   title: string;
   createdAt: Date;
-  publishAt: Date;
+  publishAt: Date | null;
+  draftedAt?: Date | null;
+  editedAt?: Date | null;
   notifiedAt: Date | null;
 }
 
@@ -49,13 +51,14 @@ type TeacherPublishingContent =
 
 export type TeacherPublishingItem = TeacherPublishingItemBase &
   TeacherPublishingContent & {
-    status: PublishingStatus;
+    status: PublishingStatus | "DRAFT";
     notificationTargetCount: number;
     notificationCount: number;
     notificationReadCount: number;
   };
 
 export interface TeacherPublishingSchedule {
+  drafts?: TeacherPublishingItem[];
   upcoming: TeacherPublishingItem[];
   recent: TeacherPublishingItem[];
   activeStudentCount: number;
@@ -81,10 +84,9 @@ export async function getTeacherPublishingSchedule(
       where: {
         courseOfferingId,
         deletedAt: null,
-        publishAt: { gt: now },
+        OR: [{ publishAt: { gt: now } }, { draftedAt: { not: null } }],
       },
       orderBy: { publishAt: "asc" },
-      take: 50,
       select: {
         id: true,
         title: true,
@@ -92,6 +94,8 @@ export async function getTeacherPublishingSchedule(
         linkUrls: true,
         postedAt: true,
         publishAt: true,
+        draftedAt: true,
+        editedAt: true,
         notifiedAt: true,
       },
     }),
@@ -110,6 +114,8 @@ export async function getTeacherPublishingSchedule(
         linkUrls: true,
         postedAt: true,
         publishAt: true,
+        draftedAt: true,
+        editedAt: true,
         notifiedAt: true,
       },
     }),
@@ -117,10 +123,9 @@ export async function getTeacherPublishingSchedule(
       where: {
         courseOfferingId,
         deletedAt: null,
-        publishAt: { gt: now },
+        OR: [{ publishAt: { gt: now } }, { draftedAt: { not: null } }],
       },
       orderBy: { publishAt: "asc" },
-      take: 50,
       select: {
         id: true,
         title: true,
@@ -128,6 +133,8 @@ export async function getTeacherPublishingSchedule(
         linkUrls: true,
         postedAt: true,
         publishAt: true,
+        draftedAt: true,
+        editedAt: true,
         notifiedAt: true,
       },
     }),
@@ -146,13 +153,19 @@ export async function getTeacherPublishingSchedule(
         linkUrls: true,
         postedAt: true,
         publishAt: true,
+        draftedAt: true,
+        editedAt: true,
         notifiedAt: true,
       },
     }),
     db.assignment.findMany({
-      where: { courseOfferingId, publishAt: { gt: now } },
+      where: {
+        courseOfferingId,
+        deletedAt: null,
+        cancelledAt: null,
+        OR: [{ publishAt: { gt: now } }, { draftedAt: { not: null } }],
+      },
       orderBy: { publishAt: "asc" },
-      take: 50,
       select: {
         id: true,
         title: true,
@@ -167,11 +180,18 @@ export async function getTeacherPublishingSchedule(
         scoreItem: { select: { publishedAt: true } },
         createdAt: true,
         publishAt: true,
+        draftedAt: true,
+        editedAt: true,
         notifiedAt: true,
       },
     }),
     db.assignment.findMany({
-      where: { courseOfferingId, publishAt: { lte: now } },
+      where: {
+        courseOfferingId,
+        deletedAt: null,
+        cancelledAt: null,
+        publishAt: { lte: now },
+      },
       orderBy: { publishAt: "desc" },
       take: 20,
       select: {
@@ -188,6 +208,8 @@ export async function getTeacherPublishingSchedule(
         scoreItem: { select: { publishedAt: true } },
         createdAt: true,
         publishAt: true,
+        draftedAt: true,
+        editedAt: true,
         notifiedAt: true,
       },
     }),
@@ -218,7 +240,9 @@ export async function getTeacherPublishingSchedule(
       id: item.id,
       title: item.title || "ประกาศไม่มีหัวข้อ",
       createdAt: item.postedAt,
-      publishAt: item.publishAt!,
+      publishAt: item.publishAt,
+      draftedAt: item.draftedAt,
+      editedAt: item.editedAt,
       notifiedAt: item.notifiedAt,
       editable: {
         title: item.title,
@@ -231,7 +255,9 @@ export async function getTeacherPublishingSchedule(
       id: item.id,
       title: item.title,
       createdAt: item.postedAt,
-      publishAt: item.publishAt!,
+      publishAt: item.publishAt,
+      draftedAt: item.draftedAt,
+      editedAt: item.editedAt,
       notifiedAt: item.notifiedAt,
       editable: {
         title: item.title,
@@ -244,7 +270,9 @@ export async function getTeacherPublishingSchedule(
       id: item.id,
       title: item.title,
       createdAt: item.createdAt,
-      publishAt: item.publishAt!,
+      publishAt: item.publishAt,
+      draftedAt: item.draftedAt,
+      editedAt: item.editedAt,
       notifiedAt: item.notifiedAt,
       editable: {
         id: item.id,
@@ -310,14 +338,16 @@ export async function getTeacherPublishingSchedule(
           ).length;
     return {
       ...item,
-      status: derivePublishingStatus({
-        now,
-        publishAt: item.publishAt,
-        notifiedAt: item.notifiedAt,
-        activeStudentCount,
-        notificationTargetCount,
-        notificationCount: stats.count,
-      }),
+      status: item.draftedAt
+        ? "DRAFT"
+        : derivePublishingStatus({
+            now,
+            publishAt: item.publishAt!,
+            notifiedAt: item.notifiedAt,
+            activeStudentCount,
+            notificationTargetCount,
+            notificationCount: stats.count,
+          }),
       notificationTargetCount,
       notificationCount: stats.count,
       notificationReadCount: stats.readCount,
@@ -325,13 +355,16 @@ export async function getTeacherPublishingSchedule(
   });
 
   return {
+    drafts: items
+      .filter((item) => item.status === "DRAFT")
+      .sort((a, b) => b.draftedAt!.getTime() - a.draftedAt!.getTime()),
     upcoming: items
       .filter((item) => item.status === "SCHEDULED")
-      .sort((a, b) => a.publishAt.getTime() - b.publishAt.getTime())
+      .sort((a, b) => a.publishAt!.getTime() - b.publishAt!.getTime())
       .slice(0, 50),
     recent: items
-      .filter((item) => item.status !== "SCHEDULED")
-      .sort((a, b) => b.publishAt.getTime() - a.publishAt.getTime())
+      .filter((item) => item.status !== "SCHEDULED" && item.status !== "DRAFT")
+      .sort((a, b) => b.publishAt!.getTime() - a.publishAt!.getTime())
       .slice(0, 20),
     activeStudentCount,
     studentsWithPushCount,
@@ -360,7 +393,12 @@ export async function getPublishingQueueSummary(
       select: { title: true, publishAt: true },
     }),
     db.assignment.findMany({
-      where: { courseOfferingId, publishAt: { gt: now } },
+      where: {
+        courseOfferingId,
+        deletedAt: null,
+        cancelledAt: null,
+        publishAt: { gt: now },
+      },
       orderBy: { publishAt: "asc" },
       select: { title: true, publishAt: true },
     }),

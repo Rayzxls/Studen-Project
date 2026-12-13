@@ -7,6 +7,10 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { db } from "@/lib/db/client";
 import { createPrismaTeacherInviteService } from "@/lib/identity/teacher-invite-prisma";
 import { assertIsolatedTestDatabase } from "@/tests/helpers/database-safety";
+import {
+  previewTeacherInvites,
+  confirmTeacherInvites,
+} from "@/lib/identity/teacher-invite-batch";
 
 describe("Prisma Teacher Invite service", () => {
   let actorUserId = "";
@@ -43,6 +47,64 @@ describe("Prisma Teacher Invite service", () => {
     });
     await db.auditLog.deleteMany({ where: { actorId: actorUserId } });
     await db.user.delete({ where: { id: actorUserId } });
+  });
+
+  it("reviews without writes and issues only approved rows once", async () => {
+    const secret = randomBytes(32).toString("hex");
+    const actor = await db.user.findUniqueOrThrow({
+      where: { id: actorUserId },
+      select: { email: true },
+    });
+    const email = actorUserId + "@example.com";
+    const preview = await previewTeacherInvites(
+      actorUserId,
+      ["email", actor.email, email, email.toUpperCase(), "bad"].join("\n"),
+      secret
+    );
+    expect(preview.rows.map((r) => r.status)).toEqual([
+      "existing",
+      "ready",
+      "duplicate",
+      "invalid",
+    ]);
+    const count = () =>
+      db.teacherInvite.count({ where: { createdByUserId: actorUserId } });
+    expect(await count()).toBe(0);
+    await expect(
+      confirmTeacherInvites(actorUserId, { ...preview, rows: [null!] }, secret)
+    ).rejects.toMatchObject({ code: "invalid_preview" });
+    await expect(
+      confirmTeacherInvites(
+        actorUserId,
+        {
+          ...preview,
+          rows: [{ email: "other@example.com", row: 2, status: "ready" }],
+        },
+        secret
+      )
+    ).rejects.toMatchObject({ code: "invalid_preview" });
+    await expect(
+      confirmTeacherInvites("another", preview, secret)
+    ).rejects.toMatchObject({ code: "invalid_preview" });
+    await expect(
+      confirmTeacherInvites(actorUserId, { ...preview, expires: 1 }, secret)
+    ).rejects.toMatchObject({ code: "invalid_preview" });
+    expect(await count()).toBe(0);
+    const result = await confirmTeacherInvites(actorUserId, preview, secret);
+    expect(result.map((r) => r.email)).toEqual([email]);
+    await expect(
+      confirmTeacherInvites(actorUserId, preview, secret)
+    ).rejects.toMatchObject({ code: "stale_preview" });
+    expect(
+      (await previewTeacherInvites(actorUserId, "email\n" + email, secret))
+        .rows[0].status
+    ).toBe("pending");
+    expect(await count()).toBe(1);
+    expect(
+      await db.auditLog.count({
+        where: { actorId: actorUserId, action: "TEACHER_INVITE_ISSUED" },
+      })
+    ).toBe(1);
   });
 
   it("replaces and revokes invitations atomically with audit evidence", async () => {

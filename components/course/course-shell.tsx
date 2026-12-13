@@ -30,6 +30,7 @@ export type CourseShellProps = {
   course: {
     id: string;
     name: string;
+    description?: string | null;
     subjectCode: string | null;
     learnerGroupLabel?: string | null;
     academicPeriodLabel?: string | null;
@@ -141,6 +142,16 @@ export function CourseShell({
                     .filter(Boolean)
                     .join(" · ")}
                 </p>
+                {course.description && (
+                  <details className="mt-2 text-sm text-ink-soft">
+                    <summary className="cursor-pointer font-medium text-ink">
+                      คำอธิบายรายวิชา
+                    </summary>
+                    <p className="mt-2 max-w-prose whitespace-pre-wrap [overflow-wrap:anywhere]">
+                      {course.description}
+                    </p>
+                  </details>
+                )}
               </div>
             </div>
           </div>

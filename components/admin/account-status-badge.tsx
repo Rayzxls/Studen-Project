@@ -1,6 +1,6 @@
 import type { AccountStatus } from "@/lib/account/status";
 
-const STATUS_PRESENTATION: Record<
+export const STATUS_PRESENTATION: Record<
   AccountStatus,
   { label: string; dotClassName: string }
 > = {

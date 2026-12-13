@@ -469,6 +469,7 @@ model CourseOffering {
 
   // Workspace fields (teacher-defined) — replaces former Subject FK
   name                String // "คณิตศาสตร์ ม.4 ครูสมชาย"
+  description         String?
   subjectCode         String? // optional teacher-set code for transcript ("MATH-M4")
   learnerGroupLabel   String? // free text, e.g. "ม.4/3"
   academicPeriodLabel String? // free text, e.g. "ภาคเรียน 1 ปี 2569"
@@ -1227,6 +1228,10 @@ model QuizStudentException {
 // isScored:false→true flip). schema never carries
 // "isScored=true AND scoreItemId IS NULL" — invariant enforced at lib layer.
 model Assignment {
+  draftedAt DateTime?
+  editedAt DateTime?
+  cancelledAt DateTime?
+  deletedAt DateTime?
   id               String         @id @default(cuid())
   courseOfferingId String
   course           CourseOffering @relation(fields: [courseOfferingId], references: [id], onDelete: Cascade)
@@ -1530,6 +1535,8 @@ model Notification {
 // ═══════════════════════════════════════════════════════════
 
 model Material {
+  draftedAt DateTime?
+  editedAt DateTime?
   id String @id @default(cuid())
 
   courseOfferingId String
@@ -1572,6 +1579,8 @@ model Material {
 }
 
 model Announcement {
+  draftedAt DateTime?
+  editedAt DateTime?
   id String @id @default(cuid())
 
   courseOfferingId String

@@ -131,7 +131,7 @@ export async function getLessonWorkspaceForViewer(input: {
       updatedAt: true,
       _count: {
         select: {
-          assignments: true,
+          assignments: { where: { cancelledAt: null, deletedAt: null } },
           materials: { where: { deletedAt: null } },
         },
       },
@@ -200,6 +200,7 @@ export async function getAdminLessonWorkspace(input: {
         select: { materials: { where: { deletedAt: null } } },
       },
       assignments: {
+        where: { cancelledAt: null, deletedAt: null },
         select: {
           submissions: {
             select: {
@@ -276,7 +277,7 @@ export async function getStudentLessonWorkspace(input: {
         select: { id: true, title: true, postedAt: true },
       },
       assignments: {
-        where: { AND: publishedWhere("STUDENT", input.now) },
+        where: { cancelledAt: null, AND: publishedWhere("STUDENT", input.now) },
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
         select: {
           id: true,
@@ -374,6 +375,7 @@ async function readLessonDetail(input: {
       archivedAt: true,
       archivedReason: true,
       assignments: {
+        where: { cancelledAt: null, deletedAt: null },
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
         select: {
           id: true,

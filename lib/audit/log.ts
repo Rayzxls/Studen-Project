@@ -29,6 +29,7 @@ export type AuditEvent =
   // CSV Import (Phase 2)
   | "CSV_IMPORT"
   | "COURSE_OFFERING_CREATED"
+  | "COURSE_OFFERING_UPDATED"
   // Class Code (Phase 2 regen · Phase 3 admin controls)
   | "CLASS_CODE_REGENERATED"
   | "CLASS_CODE_DEACTIVATED"
@@ -82,6 +83,13 @@ export type AuditEvent =
   | "COMMENT_MODERATED" // Important when Teacher (own course) · Critical when Admin × PRIVATE
   // Material + Announcement (Phase 7) — past-tense per Pattern 10 · Q4.2 lock
   // Edit lifecycle is Verbose (no audit); only soft-delete fires Important.
+  | "CONTENT_CREATED"
+  | "CONTENT_EDITED"
+  | "CONTENT_RESCHEDULED"
+  | "CONTENT_DRAFTED"
+  | "CONTENT_PUBLISHED"
+  | "ASSIGNMENT_CANCELLED"
+  | "ASSIGNMENT_DELETED"
   | "MATERIAL_DELETED" // Important · reason ≥ 5
   | "ANNOUNCEMENT_DELETED" // Important · reason ≥ 5
   // Files (Phase 6) — ADR-0021 audit family

@@ -128,9 +128,15 @@ export default async function AdminDashboardPage() {
             className="text-base font-semibold text-black"
             style={{ letterSpacing: "-0.01em" }}
           >
-            จัดการครู
+            จัดการผู้ใช้งาน
           </h2>
           <div className="-mx-3 mt-2">
+            <ActionRow
+              href="/admin/users"
+              title="ผู้ใช้งานทั้งหมด"
+              meta="ค้นหาผู้ดูแลระบบ ครู และนักเรียนตามบทบาทและสถานะ"
+              leading={<IconChip icon={<UsersRound className="h-4 w-4" />} />}
+            />
             <ActionRow
               href="/admin/teachers/invites"
               title="เพิ่มหรือนำเข้าครู"

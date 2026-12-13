@@ -2,7 +2,7 @@
  * The single place that decides whether scheduled content has gone live
  * (ADR-0046).
  *
- * Visibility is a comparison against the clock, never a status a job flipped,
+ * For active, non-draft content, visibility is a comparison against the clock,
  * so a late or failed sweep can delay a notification but can never hide
  * coursework that was due to appear. Every read path a student can reach must
  * apply this — the feed, Due Soon, the Lesson workspace, detail routes — so it
@@ -27,9 +27,19 @@ export type PublishAudience = "STUDENT" | "AUTHOR";
 export function publishedWhere(
   audience: PublishAudience,
   now: Date = new Date()
-): Array<{ OR: [{ publishAt: null }, { publishAt: { lte: Date } }] }> {
+): Array<{
+  draftedAt: null;
+  deletedAt: null;
+  OR: [{ publishAt: null }, { publishAt: { lte: Date } }];
+}> {
   if (audience === "AUTHOR") return [];
-  return [{ OR: [{ publishAt: null }, { publishAt: { lte: now } }] }];
+  return [
+    {
+      draftedAt: null,
+      deletedAt: null,
+      OR: [{ publishAt: null }, { publishAt: { lte: now } }],
+    },
+  ];
 }
 
 /**
@@ -37,9 +47,15 @@ export function publishedWhere(
  * where re-querying to answer the same question would be wasteful.
  */
 export function isPublished(
-  item: { publishAt: Date | null },
+  item: {
+    draftedAt?: Date | null;
+    deletedAt?: Date | null;
+    cancelledAt?: Date | null;
+    publishAt: Date | null;
+  },
   now: Date = new Date()
 ): boolean {
+  if (item.draftedAt || item.deletedAt || item.cancelledAt) return false;
   return item.publishAt === null || item.publishAt.getTime() <= now.getTime();
 }
 
@@ -48,9 +64,15 @@ export function isPublished(
  * view; a student never sees one of these at all.
  */
 export function isScheduled(
-  item: { publishAt: Date | null },
+  item: {
+    draftedAt?: Date | null;
+    deletedAt?: Date | null;
+    cancelledAt?: Date | null;
+    publishAt: Date | null;
+  },
   now: Date = new Date()
 ): boolean {
+  if (item.draftedAt || item.deletedAt || item.cancelledAt) return false;
   return item.publishAt !== null && item.publishAt.getTime() > now.getTime();
 }
 
@@ -63,8 +85,19 @@ export function isScheduled(
  * `notifiedAt` already, would never announce the second arrival.
  */
 export function canReschedule(
-  item: { publishAt: Date | null; notifiedAt: Date | null },
+  item: {
+    draftedAt?: Date | null;
+    deletedAt?: Date | null;
+    cancelledAt?: Date | null;
+    publishAt: Date | null;
+    notifiedAt: Date | null;
+  },
   now: Date = new Date()
 ): boolean {
   return item.notifiedAt === null && isScheduled(item, now);
+}
+
+export const activeAssignment = { cancelledAt: null, deletedAt: null } as const;
+export function studentAssignment(now = new Date()) {
+  return { ...activeAssignment, AND: publishedWhere("STUDENT", now) };
 }

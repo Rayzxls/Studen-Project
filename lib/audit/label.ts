@@ -40,6 +40,7 @@ const ACTION_LABEL_TH: Record<AuditEvent, string> = {
   // CSV Import
   CSV_IMPORT: "นำเข้า CSV",
   COURSE_OFFERING_CREATED: "ครูสร้างวิชาใหม่",
+  COURSE_OFFERING_UPDATED: "ครูแก้ไขข้อมูลรายวิชา",
   // Class Code
   CLASS_CODE_REGENERATED: "สร้าง Class Code ใหม่",
   CLASS_CODE_DEACTIVATED: "ปิด Class Code",
@@ -86,6 +87,13 @@ const ACTION_LABEL_TH: Record<AuditEvent, string> = {
   // Moderation
   COMMENT_MODERATED: "ลบข้อความโดยผู้ดูแล",
   // Material + Announcement
+  CONTENT_CREATED: "สร้างเนื้อหา",
+  CONTENT_EDITED: "แก้ไขเนื้อหา",
+  CONTENT_RESCHEDULED: "ตั้งเวลาเผยแพร่",
+  CONTENT_DRAFTED: "ยกเลิกเวลาและเก็บเป็นฉบับร่าง",
+  CONTENT_PUBLISHED: "เผยแพร่ทันที",
+  ASSIGNMENT_CANCELLED: "ยกเลิกงาน",
+  ASSIGNMENT_DELETED: "ลบงานแบบเก็บประวัติ",
   MATERIAL_DELETED: "ลบเอกสาร",
   ANNOUNCEMENT_DELETED: "ลบประกาศ",
   // Files

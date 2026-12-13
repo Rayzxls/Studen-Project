@@ -255,6 +255,46 @@ describe("updateScoreItem (ADR-0018 field-class dispatch · B={fullScore})", () 
     return publishScoreItem(item.id, ctx0(ctx));
   }
 
+  it("protects against stale forms, cross-course ids, archived courses and quiz edits", async () => {
+    const item = await createScoreItem(
+      {
+        courseOfferingId: ctx.courseOfferingId,
+        name: "Original",
+        fullScore: 20,
+      },
+      ctx0(ctx)
+    );
+    const patch = { name: "Updated", fullScore: 25 };
+    await expect(
+      updateScoreItem(item.id, patch, {
+        ...ctx0(ctx),
+        courseId: "wrong-course",
+      })
+    ).rejects.toBeInstanceOf(Forbidden);
+    await expect(
+      updateScoreItem(item.id, patch, {
+        ...ctx0(ctx),
+        expected: { name: "Old", fullScore: 20 },
+      })
+    ).rejects.toMatchObject({ code: "stale_score_item" });
+    await db.scoreItem.update({
+      where: { id: item.id },
+      data: { source: "QUIZ_LINKED" },
+    });
+    await expect(
+      updateScoreItem(item.id, patch, ctx0(ctx))
+    ).rejects.toMatchObject({ code: "quiz_score_item_managed_by_quiz" });
+    await db.courseOffering.update({
+      where: { id: ctx.courseOfferingId },
+      data: { archivedAt: new Date() },
+    });
+    await expect(
+      updateScoreItem(item.id, patch, ctx0(ctx))
+    ).rejects.toMatchObject({ code: "course_archived" });
+    expect(
+      await db.scoreItem.findUnique({ where: { id: item.id } })
+    ).toMatchObject({ name: "Original", fullScore: 20 });
+  });
   it("pre-publish: free edit of any field, no reason required", async () => {
     const item = await createScoreItem(
       {

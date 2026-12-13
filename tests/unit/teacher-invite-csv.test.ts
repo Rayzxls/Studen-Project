@@ -2,10 +2,31 @@ import { describe, expect, it } from "vitest";
 
 import {
   parseTeacherInviteCsv,
+  reviewTeacherInviteCsv,
   TeacherInviteCsvError,
 } from "@/lib/identity/teacher-invite-csv";
 
 describe("parseTeacherInviteCsv", () => {
+  it("keeps invalid and duplicate rows visible for review", () => {
+    expect(
+      reviewTeacherInviteCsv(
+        "\uFEFFemail\r\n A@EXAMPLE.COM \r\na@example.com\r\nwrong"
+      )
+    ).toEqual([
+      { row: 2, email: "a@example.com", status: "ready" },
+      { row: 3, email: "a@example.com", status: "duplicate" },
+      { row: 4, email: "wrong", status: "invalid" },
+    ]);
+  });
+
+  it("rejects oversized batches before preview", () => {
+    expect(() =>
+      reviewTeacherInviteCsv("email\n" + "a@example.com\n".repeat(501))
+    ).toThrow(TeacherInviteCsvError);
+    expect(() =>
+      reviewTeacherInviteCsv("email\n" + "ก".repeat(340000))
+    ).toThrow(TeacherInviteCsvError);
+  });
   it("normalizes emails, ignores legacy name columns, and deduplicates", () => {
     expect(
       parseTeacherInviteCsv(

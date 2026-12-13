@@ -317,7 +317,7 @@ describe("updateAssignment — toggle dispatch (ADR-0019 § 5)", () => {
 });
 
 describe("deleteAssignment — coupling escape (ADR-0019 § 5)", () => {
-  it("deletes Assignment + linked draft+0-entries ScoreItem cleanly", async () => {
+  it("soft deletes the assignment and retains the linked draft score item", async () => {
     const a = await createAssignment(
       {
         courseOfferingId: ctx.courseOfferingId,
@@ -333,8 +333,12 @@ describe("deleteAssignment — coupling escape (ADR-0019 § 5)", () => {
     );
     const siId = a.scoreItemId!;
     await deleteAssignment(a.id, { actorUserId: ctx.teacherUserId });
-    expect(await db.assignment.findUnique({ where: { id: a.id } })).toBeNull();
-    expect(await db.scoreItem.findUnique({ where: { id: siId } })).toBeNull();
+    expect(
+      await db.assignment.findUnique({ where: { id: a.id } })
+    ).toMatchObject({ deletedAt: expect.any(Date), scoreItemId: siId });
+    expect(
+      await db.scoreItem.findUnique({ where: { id: siId } })
+    ).not.toBeNull();
   });
 
   it("blocks delete when linked ScoreItem is published", async () => {

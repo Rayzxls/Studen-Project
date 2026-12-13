@@ -1,9 +1,8 @@
+import { recordContent } from "@/lib/publishing/history";
 /**
  * Material mutations — Phase 7 · P7-3
  *
- * Mirrors lib/assignment shape, but with no scored coupling. Edit lifecycle
- * is free + Verbose (Q4.2 lock) — only soft-delete logs `MATERIAL_DELETED`
- * Important. Comments under Material are CLASS_WIDE only (Q12.7).
+ * Record edits and lifecycle changes inside the content transaction.
  *
  * Fan-out: `createMaterial` → MATERIAL_POSTED broadcast (Pattern 2 in-tx).
  * Soft-delete: cascade-suppress notifications that reference this Material.
@@ -51,9 +50,10 @@ export async function createMaterial(
   const created = await db.$transaction(async (tx) => {
     const course = await tx.courseOffering.findUnique({
       where: { id: parsed.courseOfferingId },
-      select: { teacherId: true, name: true },
+      select: { teacherId: true, name: true, archivedAt: true },
     });
     if (!course) throw new NotFound("course_not_found");
+    if (course.archivedAt) throw new Forbidden("course_archived");
     courseName = course.name;
     if (course.teacherId !== ctx.actorUserId) {
       throw new Forbidden("not_course_owner");
@@ -98,6 +98,13 @@ export async function createMaterial(
     });
 
     // A scheduled material notifies when it goes live (ADR-0046).
+    await recordContent(
+      tx,
+      ctx.actorUserId,
+      "CONTENT_CREATED",
+      "Material",
+      material
+    );
     if (!liveNow) return material;
 
     // P7-3 fan-out — MATERIAL_POSTED broadcast.
@@ -150,15 +157,12 @@ export async function updateMaterial(
   return db.$transaction(async (tx) => {
     const current = await tx.material.findUnique({
       where: { id: materialId },
-      select: {
-        id: true,
-        courseOfferingId: true,
-        deletedAt: true,
-        course: { select: { teacherId: true } },
-      },
+      include: { course: { select: { teacherId: true, archivedAt: true } } },
     });
     if (!current) throw new NotFound("material_not_found");
     if (current.deletedAt !== null) throw new NotFound("material_deleted");
+    if (current.course.archivedAt) throw new Forbidden("course_archived");
+
     if (current.course.teacherId !== ctx.actorUserId) {
       throw new Forbidden("not_course_owner");
     }
@@ -169,9 +173,10 @@ export async function updateMaterial(
       });
     }
 
-    return tx.material.update({
-      where: { id: materialId },
+    const updated = await tx.material.update({
+      where: { id: materialId, deletedAt: null },
       data: {
+        editedAt: new Date(),
         ...(parsed.lessonId !== undefined && { lessonId: parsed.lessonId }),
         ...(parsed.title !== undefined && { title: parsed.title }),
         ...(parsed.body !== undefined && { body: parsed.body }),
@@ -183,6 +188,18 @@ export async function updateMaterial(
         }),
       },
     });
+    await recordContent(
+      tx,
+      ctx.actorUserId,
+      "CONTENT_EDITED",
+      "Material",
+      updated,
+      current,
+      Object.keys(parsed).filter(
+        (k) => parsed[k as keyof typeof parsed] !== undefined
+      )
+    );
+    return updated;
   }, TX_OPTS);
 }
 
@@ -214,10 +231,11 @@ export async function softDeleteMaterial(
         courseOfferingId: true,
         title: true,
         deletedAt: true,
-        course: { select: { teacherId: true } },
+        course: { select: { teacherId: true, archivedAt: true } },
       },
     });
     if (!current) throw new NotFound("material_not_found");
+    if (current.course.archivedAt) throw new Forbidden("course_archived");
     if (current.deletedAt !== null) {
       throw new ValidationError({ _: "material_already_deleted" });
     }
@@ -242,6 +260,7 @@ export async function softDeleteMaterial(
         action: "MATERIAL_DELETED",
         targetType: "Material",
         targetId: materialId,
+        targetLabel: current.title || "ประกาศไม่มีหัวข้อ",
         reason,
         ipAddress: ctx.ipAddress,
         userAgent: ctx.userAgent,

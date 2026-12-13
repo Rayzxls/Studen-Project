@@ -1,3 +1,5 @@
+import { publishedWhere } from "@/lib/publishing/visibility";
+import { studentAssignment } from "@/lib/publishing/visibility";
 /**
  * Comment lifecycle — Phase 6 · CONTEXT § Comment Moderation · Q5 lock
  *
@@ -29,6 +31,7 @@
  *   § Admin).
  */
 
+import { can, type Session } from "@/lib/auth/permissions";
 import type { CommentOwnerType, Role } from "@prisma/client";
 import { db } from "@/lib/db/client";
 import { audit } from "@/lib/audit/log";
@@ -56,6 +59,51 @@ export interface ActorCtx {
 // Internal — resolve the (ownerType, ownerId) into "who can post here"
 // ─────────────────────────────────────────────────────────────
 
+// Do not trust the submission id from a URL or form. Verify the course on both
+// sides of the registration before reading or posting a private message.
+export async function privateThreadAccess(
+  ownerId: string,
+  actor: Pick<ActorCtx, "actorRole" | "actorUserId">,
+  courseId?: string
+) {
+  const row = await db.submission.findUnique({
+    where: { id: ownerId, assignment: studentAssignment() },
+    select: {
+      enrollment: {
+        select: { studentId: true, courseOfferingId: true, removedAt: true },
+      },
+      assignment: {
+        select: {
+          courseOfferingId: true,
+          course: { select: { teacherId: true, archivedAt: true } },
+        },
+      },
+    },
+  });
+  if (
+    !row ||
+    row.assignment.courseOfferingId !== row.enrollment.courseOfferingId ||
+    (courseId !== undefined && row.assignment.courseOfferingId !== courseId)
+  )
+    return null;
+  const session: Session = {
+    user: { id: actor.actorUserId, role: actor.actorRole, identifier: "" },
+  };
+  if (
+    !can.viewSubmission(session, row) ||
+    (actor.actorRole === "STUDENT" && row.enrollment.removedAt)
+  )
+    return null;
+  return {
+    courseOfferingId: row.assignment.courseOfferingId,
+    studentOfSubmissionUserId: row.enrollment.studentId,
+    teacherId: row.assignment.course.teacherId,
+    readOnly: Boolean(
+      row.enrollment.removedAt || row.assignment.course.archivedAt
+    ),
+  };
+}
+
 interface OwnerContext {
   courseOfferingId: string;
   /** Set when ownerType = SUBMISSION. */
@@ -77,7 +125,7 @@ async function resolveOwnerContext(
 ): Promise<OwnerContext> {
   if (ownerType === "ASSIGNMENT") {
     const row = await db.assignment.findUnique({
-      where: { id: ownerId },
+      where: { id: ownerId, ...studentAssignment() },
       select: { courseOfferingId: true },
     });
     if (!row) throw new NotFound("comment_owner_not_found");
@@ -85,7 +133,7 @@ async function resolveOwnerContext(
   }
   if (ownerType === "MATERIAL") {
     const row = await db.material.findUnique({
-      where: { id: ownerId },
+      where: { id: ownerId, AND: publishedWhere("STUDENT") },
       select: { courseOfferingId: true, deletedAt: true },
     });
     if (!row) throw new NotFound("comment_owner_not_found");
@@ -94,7 +142,7 @@ async function resolveOwnerContext(
   }
   if (ownerType === "ANNOUNCEMENT") {
     const row = await db.announcement.findUnique({
-      where: { id: ownerId },
+      where: { id: ownerId, AND: publishedWhere("STUDENT") },
       select: { courseOfferingId: true, deletedAt: true },
     });
     if (!row) throw new NotFound("comment_owner_not_found");
@@ -103,7 +151,7 @@ async function resolveOwnerContext(
   }
   if (ownerType === "SUBMISSION") {
     const row = await db.submission.findUnique({
-      where: { id: ownerId },
+      where: { id: ownerId, assignment: studentAssignment() },
       select: {
         enrollment: { select: { studentId: true } },
         assignment: { select: { courseOfferingId: true } },
@@ -188,17 +236,17 @@ export async function createComment(
     throw new ValidationError({ scope: "scope_owner_mismatch" });
   }
 
-  const owner = await resolveOwnerContext(parsed.ownerType, parsed.ownerId);
-  const teacherId = await getCourseTeacherId(owner.courseOfferingId);
-
-  if (parsed.scope === "PRIVATE") {
-    // PRIVATE on Submission — owning teacher OR the specific student.
-    const isTeacher = teacherId === ctx.actorUserId;
-    const isOwnerStudent = owner.studentOfSubmissionUserId === ctx.actorUserId;
-    if (!isTeacher && !isOwnerStudent) {
-      throw new Forbidden("not_private_comment_participant");
-    }
-  } else {
+  const thread =
+    parsed.scope === "PRIVATE"
+      ? await privateThreadAccess(parsed.ownerId, ctx)
+      : null;
+  if (parsed.scope === "PRIVATE" && (!thread || thread.readOnly))
+    throw new Forbidden("not_private_comment_participant");
+  const owner =
+    thread ?? (await resolveOwnerContext(parsed.ownerType, parsed.ownerId));
+  const teacherId =
+    thread?.teacherId ?? (await getCourseTeacherId(owner.courseOfferingId));
+  if (parsed.scope === "CLASS_WIDE") {
     // CLASS_WIDE — owning teacher OR any active enrolled student.
     const isTeacher = teacherId === ctx.actorUserId;
     if (!isTeacher) {
@@ -277,6 +325,7 @@ export async function createComment(
           // For SUBMISSION PRIVATE the bell deep-links to the parent
           // Assignment detail page rather than the Submission row.
           entityOwnerId: sub.assignment.id,
+          submissionId: parsed.ownerId,
           entityTitle: sub.assignment.title,
           commenterName,
           commentExcerpt: excerpt,

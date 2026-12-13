@@ -1,3 +1,5 @@
+import { studentAssignment } from "@/lib/publishing/visibility";
+import { publishedWhere } from "@/lib/publishing/visibility";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import {
@@ -72,6 +74,7 @@ export default async function StudentCourseOverviewPage({ params }: PageProps) {
     db.assignment.count({
       where: {
         courseOfferingId: id,
+        ...studentAssignment(),
         OR: [
           {
             submissions: {
@@ -90,7 +93,7 @@ export default async function StudentCourseOverviewPage({ params }: PageProps) {
       },
     }),
     db.assignment.findMany({
-      where: { courseOfferingId: id },
+      where: { courseOfferingId: id, ...studentAssignment() },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: RECENT_LIMIT,
       select: {
@@ -102,7 +105,7 @@ export default async function StudentCourseOverviewPage({ params }: PageProps) {
       },
     }),
     db.material.findMany({
-      where: { courseOfferingId: id, deletedAt: null },
+      where: { courseOfferingId: id, AND: publishedWhere("STUDENT") },
       orderBy: [{ postedAt: "desc" }, { id: "desc" }],
       take: RECENT_LIMIT,
       select: {
@@ -113,7 +116,7 @@ export default async function StudentCourseOverviewPage({ params }: PageProps) {
       },
     }),
     db.announcement.findMany({
-      where: { courseOfferingId: id, deletedAt: null },
+      where: { courseOfferingId: id, AND: publishedWhere("STUDENT") },
       orderBy: [{ postedAt: "desc" }, { id: "desc" }],
       take: RECENT_LIMIT,
       select: {

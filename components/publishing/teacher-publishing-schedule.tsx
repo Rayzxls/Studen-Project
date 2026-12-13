@@ -108,6 +108,21 @@ export function TeacherPublishingScheduleView({
         )}
       </section>
 
+      {!!schedule.drafts?.length && (
+        <section>
+          <SectionHeader title="ฉบับร่าง" count={schedule.drafts.length} />
+          <div className="space-y-3">
+            {schedule.drafts.map((item) => (
+              <PublishingItemCard
+                key={item.kind + item.id}
+                item={item}
+                courseId={courseId}
+                activeStudentCount={schedule.activeStudentCount}
+              />
+            ))}
+          </div>
+        </section>
+      )}
       <section>
         <SectionHeader title="เผยแพร่ล่าสุด" count={schedule.recent.length} />
         {schedule.recent.length === 0 ? (
@@ -208,24 +223,30 @@ function PublishingItemCard({
             </span>
           </div>
           <h3 className="mt-2 truncate text-base font-semibold text-ink">
-            {item.title}
+            {item.title} {item.editedAt && <small>แก้ไขแล้ว</small>}
           </h3>
           <p className="mt-1 flex items-center gap-1.5 text-sm font-medium text-ink-soft">
             <CalendarClock className="h-4 w-4 shrink-0" aria-hidden="true" />
-            {item.status === "SCHEDULED" ? "เผยแพร่" : "เผยแพร่เมื่อ"}{" "}
-            {formatPublishingDate(item.publishAt)}
+            {item.draftedAt
+              ? "เก็บเมื่อ"
+              : item.status === "SCHEDULED"
+                ? "เผยแพร่"
+                : "เผยแพร่เมื่อ"}{" "}
+            {formatPublishingDate(item.draftedAt ?? item.publishAt!)}
           </p>
           <p className={`mt-2 text-xs leading-5 ${status.textClass}`}>
             {status.description}
           </p>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-1 self-start">
-          {item.status === "SCHEDULED" && (
+          {(item.status === "SCHEDULED" || item.status === "DRAFT") && (
             <ReschedulePublishingDialog
               courseId={courseId}
               kind={item.kind}
               itemId={item.id}
-              publishAt={item.publishAt.toISOString()}
+              key={(item.publishAt ?? item.draftedAt)!.toISOString()}
+              publishAt={item.publishAt?.toISOString() ?? ""}
+              draftedAt={item.draftedAt?.toISOString()}
             />
           )}
           <PublishingItemActions courseId={courseId} item={item} />
@@ -352,6 +373,14 @@ function statusPresentation(
   textClass: string;
 } {
   switch (item.status) {
+    case "DRAFT":
+      return {
+        label: "ฉบับร่าง",
+        description: "ไม่เผยแพร่อัตโนมัติ · ตั้งเวลาใหม่หรือเผยแพร่ทันทีได้",
+        icon: CalendarClock,
+        badgeClass: "badge-info",
+        textClass: "text-ink-soft",
+      };
     case "SCHEDULED":
       return {
         label: "ตั้งเวลา",

@@ -1,3 +1,4 @@
+import { recordContent } from "@/lib/publishing/history";
 /**
  * Assignment mutations — Phase 6 · ADR-0019
  *
@@ -16,7 +17,10 @@
 import type { Assignment, Prisma } from "@prisma/client";
 import { db } from "@/lib/db/client";
 import { Conflict, Forbidden, NotFound, ValidationError } from "@/lib/errors";
-import { fanOutBroadcast } from "@/lib/notification";
+import {
+  fanOutBroadcast,
+  suppressNotificationsForDeletedEntity,
+} from "@/lib/notification";
 import { sendCoursePush } from "@/lib/notification/push";
 import { isPublished } from "@/lib/publishing/visibility";
 import { TX_OPTS } from "./constants";
@@ -69,9 +73,10 @@ export async function createAssignment(
   const created = await db.$transaction(async (tx) => {
     const course = await tx.courseOffering.findUnique({
       where: { id: parsed.courseOfferingId },
-      select: { teacherId: true, name: true },
+      select: { teacherId: true, name: true, archivedAt: true },
     });
     if (!course) throw new NotFound("course_not_found");
+    if (course.archivedAt) throw new Forbidden("course_archived");
     courseName = course.name;
     if (course.teacherId !== ctx.actorUserId) {
       throw new Forbidden("not_course_owner");
@@ -144,6 +149,13 @@ export async function createAssignment(
     // A scheduled brief notifies when it goes live (ADR-0046). The linked
     // Score Item is still created above: a draft Score Item is invisible to
     // students anyway, and publishing it stays a separate teacher action.
+    await recordContent(
+      tx,
+      ctx.actorUserId,
+      "CONTENT_CREATED",
+      "Assignment",
+      result
+    );
     if (!liveNow) return result;
 
     // P7-2 fan-out — ASSIGNMENT_POSTED broadcast (ADR-0022 § 1).
@@ -218,13 +230,8 @@ export async function updateAssignment(
   return db.$transaction(async (tx) => {
     const current = await tx.assignment.findUnique({
       where: { id: assignmentId },
-      select: {
-        id: true,
-        courseOfferingId: true,
-        lessonId: true,
-        isScored: true,
-        scoreItemId: true,
-        course: { select: { teacherId: true } },
+      include: {
+        course: { select: { teacherId: true, archivedAt: true } },
         scoreItem: {
           select: {
             id: true,
@@ -235,6 +242,9 @@ export async function updateAssignment(
       },
     });
     if (!current) throw new NotFound("assignment_not_found");
+    if (current.course.archivedAt) throw new Forbidden("course_archived");
+    if (current.deletedAt || current.cancelledAt)
+      throw new NotFound("assignment_not_found");
     if (current.course.teacherId !== ctx.actorUserId) {
       throw new Forbidden("not_course_owner");
     }
@@ -245,6 +255,22 @@ export async function updateAssignment(
       });
     }
 
+    const save = async (data: Prisma.AssignmentUncheckedUpdateInput) => {
+      const updated = await tx.assignment.update({
+        where: { id: assignmentId, cancelledAt: null, deletedAt: null },
+        data: { ...data, editedAt: new Date() },
+      });
+      await recordContent(
+        tx,
+        ctx.actorUserId,
+        "CONTENT_EDITED",
+        "Assignment",
+        updated,
+        current,
+        Object.keys(data)
+      );
+      return updated;
+    };
     const toggleOn = parsed.isScored === true && current.isScored === false;
     const toggleOff = parsed.isScored === false && current.isScored === true;
 
@@ -263,13 +289,10 @@ export async function updateAssignment(
           source: "ASSIGNMENT_LINKED",
         },
       });
-      return tx.assignment.update({
-        where: { id: assignmentId },
-        data: {
-          ...buildPlainFieldsPatch(parsed),
-          isScored: true,
-          scoreItemId: scoreItem.id,
-        },
+      return save({
+        ...buildPlainFieldsPatch(parsed),
+        isScored: true,
+        scoreItemId: scoreItem.id,
       });
     }
 
@@ -278,13 +301,10 @@ export async function updateAssignment(
       if (!current.scoreItem) {
         // No linked ScoreItem (already in a clean-up state from a prior
         // deleteScoreItem call) — just flip the flag.
-        return tx.assignment.update({
-          where: { id: assignmentId },
-          data: {
-            ...buildPlainFieldsPatch(parsed),
-            isScored: false,
-            scoreItemId: null,
-          },
+        return save({
+          ...buildPlainFieldsPatch(parsed),
+          isScored: false,
+          scoreItemId: null,
         });
       }
       if (current.scoreItem.publishedAt !== null) {
@@ -297,13 +317,10 @@ export async function updateAssignment(
       // ScoreEntry.scoreItem side is irrelevant here because count is 0; the
       // Assignment FK uses SetNull but explicit-null is safer than relying
       // on the cascade for invariant clarity).
-      const updated = await tx.assignment.update({
-        where: { id: assignmentId },
-        data: {
-          ...buildPlainFieldsPatch(parsed),
-          isScored: false,
-          scoreItemId: null,
-        },
+      const updated = await save({
+        ...buildPlainFieldsPatch(parsed),
+        isScored: false,
+        scoreItemId: null,
       });
       await tx.scoreItem.delete({ where: { id: current.scoreItem.id } });
       return updated;
@@ -319,74 +336,71 @@ export async function updateAssignment(
       });
     }
 
-    return tx.assignment.update({
-      where: { id: assignmentId },
-      data: buildPlainFieldsPatch(parsed),
-    });
+    return save(buildPlainFieldsPatch(parsed));
   }, TX_OPTS);
 }
 
 // ─────────────────────────────────────────────────────────────
-// deleteAssignment
-// ─────────────────────────────────────────────────────────────
+// Both actions preserve submissions, files and linked scores for inspection.
+export function deleteAssignment(id: string, ctx: ActorCtx) {
+  return retireAssignment(id, ctx, "delete");
+}
+export function cancelAssignment(id: string, ctx: ActorCtx) {
+  return retireAssignment(id, ctx, "cancel");
+}
 
-/**
- * Delete an Assignment (and its Submissions / SubmissionVersions via the
- * `onDelete: Cascade` on the Submission FK).
- *
- * If a linked ScoreItem is published, block — same logic as the toggle off
- * Published case. Teacher's escape is `deleteScoreItem` (Critical-tier
- * audit per ADR-0018), which sets `Assignment.scoreItemId=null` via the
- * SetNull FK; then `deleteAssignment` succeeds.
- *
- * Pre-publish — Verbose tier (no audit). Same posture as Phase 5 draft
- * ScoreItem CUD.
- */
-export async function deleteAssignment(
-  assignmentId: string,
-  ctx: ActorCtx
-): Promise<void> {
-  await db.$transaction(async (tx) => {
-    const current = await tx.assignment.findUnique({
-      where: { id: assignmentId },
-      select: {
-        id: true,
-        scoreItemId: true,
-        course: { select: { teacherId: true } },
-        scoreItem: {
-          select: {
-            id: true,
-            publishedAt: true,
-            _count: { select: { entries: true } },
+async function retireAssignment(
+  id: string,
+  ctx: ActorCtx,
+  intent: "cancel" | "delete"
+) {
+  await db.$transaction(
+    async (tx) => {
+      const current = await tx.assignment.findFirst({
+        where: { id, deletedAt: null },
+        include: {
+          course: { select: { teacherId: true, archivedAt: true } },
+          scoreItem: {
+            select: {
+              publishedAt: true,
+              _count: { select: { entries: true } },
+            },
           },
         },
-      },
-    });
-    if (!current) throw new NotFound("assignment_not_found");
-    if (current.course.teacherId !== ctx.actorUserId) {
-      throw new Forbidden("not_course_owner");
-    }
-
-    if (current.scoreItem) {
-      if (current.scoreItem.publishedAt !== null) {
-        throw new Conflict("linked_scoreitem_published");
-      }
-      if (current.scoreItem._count.entries > 0) {
-        throw new Conflict("assignment_has_scored_entries");
-      }
-      // Draft + 0 entries — null FK first, then delete ScoreItem.
-      await tx.assignment.update({
-        where: { id: assignmentId },
-        data: { scoreItemId: null, isScored: false },
       });
-      await tx.scoreItem.delete({ where: { id: current.scoreItem.id } });
-    }
-
-    // Submission + SubmissionVersion cascade via schema FK (onDelete: Cascade
-    // on Submission.assignment). FileAttachment rows persist — they are
-    // polymorphic and not FK-linked; lib/storage handles orphan cleanup.
-    await tx.assignment.delete({ where: { id: assignmentId } });
-  }, TX_OPTS);
+      if (!current) throw new NotFound("assignment_not_found");
+      if (current.course.teacherId !== ctx.actorUserId)
+        throw new Forbidden("not_course_owner");
+      if (current.course.archivedAt) throw new Forbidden("course_archived");
+      if (current.cancelledAt && intent === "cancel")
+        throw new Conflict("assignment_cancelled");
+      if (current.scoreItem?.publishedAt)
+        throw new Conflict("linked_scoreitem_published");
+      if (current.scoreItem?._count.entries)
+        throw new Conflict("assignment_has_scored_entries");
+      const now = new Date();
+      const retired = await tx.assignment.update({
+        where: { id, deletedAt: null, cancelledAt: current.cancelledAt },
+        data: {
+          submissionClosed: true,
+          ...(intent === "cancel" ? { cancelledAt: now } : { deletedAt: now }),
+        },
+      });
+      await recordContent(
+        tx,
+        ctx.actorUserId,
+        intent === "cancel" ? "ASSIGNMENT_CANCELLED" : "ASSIGNMENT_DELETED",
+        "Assignment",
+        retired,
+        current
+      );
+      await suppressNotificationsForDeletedEntity(tx, {
+        sourceEntityType: "ASSIGNMENT",
+        sourceEntityId: id,
+      });
+    },
+    { ...TX_OPTS, isolationLevel: "Serializable" }
+  );
 }
 
 // ─────────────────────────────────────────────────────────────

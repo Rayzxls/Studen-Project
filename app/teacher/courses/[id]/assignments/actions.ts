@@ -5,6 +5,7 @@ import { requireRole } from "@/lib/auth/guards";
 import {
   createAssignment,
   deleteAssignment,
+  cancelAssignment,
   updateAssignment,
 } from "@/lib/assignment/assignment";
 import { getRequestMeta } from "@/lib/utils/request";
@@ -172,7 +173,9 @@ export async function deleteAssignmentAction(
   if (!assignmentId) return { error: "missing_assignment_id" };
 
   try {
-    await deleteAssignment(assignmentId, {
+    const retire =
+      formData.get("intent") === "cancel" ? cancelAssignment : deleteAssignment;
+    await retire(assignmentId, {
       actorUserId: session.user.id,
       ipAddress: meta.ipAddress ?? undefined,
       userAgent: meta.userAgent ?? undefined,
@@ -182,7 +185,8 @@ export async function deleteAssignmentAction(
     throw err;
   }
 
-  revalidatePath(`/teacher/courses/${courseId}/assignments`);
+  revalidatePath(`/teacher/courses/${courseId}`, "layout");
+  revalidatePath(`/student/courses/${courseId}`, "layout");
   revalidatePath(`/teacher/courses/${courseId}/feed`);
   revalidatePath(`/teacher/courses/${courseId}/schedule`);
   return { ok: true };

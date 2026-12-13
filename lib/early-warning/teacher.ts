@@ -116,6 +116,7 @@ export async function getTeacherEarlyWarnings(
       }),
       db.assignment.findMany({
         where: {
+          cancelledAt: null,
           courseOfferingId: { in: courseIds },
           dueAt: { lt: now },
           AND: publishedWhere("STUDENT", now),

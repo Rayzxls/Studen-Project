@@ -58,7 +58,13 @@ export function CommentComposer({
             ? "comment-composer-social w-full resize-none rounded-[24px] border-0 px-5 py-4 text-sm"
             : "input"
         }
-        placeholder={placeholder ?? "เขียนความคิดเห็น…"}
+        aria-label={
+          scope === "PRIVATE" ? "ข้อความส่วนตัว" : "ความคิดเห็นในชั้นเรียน"
+        }
+        placeholder={
+          placeholder ??
+          (scope === "PRIVATE" ? "เขียนข้อความส่วนตัว…" : "เขียนความคิดเห็น…")
+        }
       />
       {state.fieldErrors?.body && (
         <p className="text-xs text-red-700">{state.fieldErrors.body}</p>
@@ -74,7 +80,11 @@ export function CommentComposer({
           }
           disabled={isPending}
         >
-          {isPending ? "กำลังโพสต์…" : "โพสต์ความคิดเห็น"}
+          {isPending
+            ? "กำลังส่ง…"
+            : scope === "PRIVATE"
+              ? "ส่งข้อความส่วนตัว"
+              : "โพสต์ความคิดเห็น"}
         </button>
       </div>
     </form>

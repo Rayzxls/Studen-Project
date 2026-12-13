@@ -82,6 +82,7 @@ export async function getStudentActionCenter(
     // Work the teacher sent back — must be fixed and resubmitted.
     db.submission.findMany({
       where: {
+        assignment: { cancelledAt: null, AND: publishedWhere("STUDENT") },
         enrollmentId: { in: enrollmentIds },
         status: SubmissionStatus.RETURNED,
       },
@@ -102,6 +103,7 @@ export async function getStudentActionCenter(
     // never actually submitted (NOT_SUBMITTED / version-less DRAFT).
     db.assignment.findMany({
       where: {
+        cancelledAt: null,
         courseOfferingId: { in: courseIds },
         submissionClosed: false,
         // Both conditions are an OR, so they go under AND — as siblings the
@@ -236,6 +238,8 @@ export async function getTeacherReviewQueue(
         in: [SubmissionStatus.SUBMITTED, SubmissionStatus.LATE_SUBMITTED],
       },
       assignment: {
+        cancelledAt: null,
+        deletedAt: null,
         course: { teacherId: teacherUserId, archivedAt: null },
       },
     },
@@ -418,7 +422,7 @@ export async function getTeacherClassHealth(
       _count: {
         select: {
           enrollments: { where: { removedAt: null } },
-          assignments: true,
+          assignments: { where: { cancelledAt: null, deletedAt: null } },
           scoreItems: { where: { publishedAt: null } },
         },
       },
@@ -434,7 +438,11 @@ export async function getTeacherClassHealth(
         status: {
           in: [SubmissionStatus.SUBMITTED, SubmissionStatus.LATE_SUBMITTED],
         },
-        assignment: { courseOfferingId: { in: courseIds } },
+        assignment: {
+          cancelledAt: null,
+          deletedAt: null,
+          courseOfferingId: { in: courseIds },
+        },
       },
       _count: { _all: true },
     }),
@@ -450,7 +458,11 @@ export async function getTeacherClassHealth(
             SubmissionStatus.GRADED,
           ],
         },
-        assignment: { courseOfferingId: { in: courseIds } },
+        assignment: {
+          cancelledAt: null,
+          deletedAt: null,
+          courseOfferingId: { in: courseIds },
+        },
       },
       _count: { _all: true },
     }),

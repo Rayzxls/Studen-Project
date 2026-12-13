@@ -1,3 +1,4 @@
+import { studentAssignment } from "@/lib/publishing/visibility";
 /**
  * ScoreItem mutations — Phase 5 · Phase 10 cutover (ADR-0024).
  *
@@ -120,7 +121,11 @@ export async function createScoreItem(
 export async function updateScoreItem(
   scoreItemId: string,
   patch: UpdateScoreItemPatch,
-  ctx: ActorCtx & { reason?: string | null }
+  ctx: ActorCtx & {
+    reason?: string | null;
+    courseId?: string;
+    expected?: { name: string; fullScore: number };
+  }
 ): Promise<ScoreItem> {
   if (patch.source === "QUIZ_LINKED") {
     throw new Conflict("quiz_score_item_managed_by_quiz");
@@ -149,7 +154,8 @@ export async function updateScoreItem(
         source: true,
         position: true,
         publishedAt: true,
-        course: { select: { teacherId: true } },
+        assignment: { select: { cancelledAt: true, deletedAt: true } },
+        course: { select: { teacherId: true, archivedAt: true } },
       },
     });
     if (!current) throw new NotFound("score_item_not_found");
@@ -157,7 +163,19 @@ export async function updateScoreItem(
       throw new Forbidden("not_course_owner");
     }
 
-    // Compute which classes of fields are being changed.
+    if (ctx.courseId && ctx.courseId !== current.courseOfferingId)
+      throw new Forbidden("not_course_owner");
+    if (current.course.archivedAt) throw new Forbidden("course_archived");
+    if (current.assignment?.cancelledAt || current.assignment?.deletedAt)
+      throw new Conflict("inactive_assignment");
+    if (current.source === "QUIZ_LINKED")
+      throw new Conflict("quiz_score_item_managed_by_quiz");
+    if (
+      ctx.expected &&
+      (ctx.expected.name !== current.name ||
+        ctx.expected.fullScore !== current.fullScore)
+    )
+      throw new Conflict("stale_score_item");
     const changed: FieldName[] = [];
     for (const [k, v] of Object.entries(patch) as [FieldName, unknown][]) {
       if (v === undefined) continue;
@@ -188,7 +206,7 @@ export async function updateScoreItem(
       }
       if (classBChanged && reasonTrimmed.length < REASON_MIN) {
         throw new ValidationError({
-          reason: `การแก้ไขหลัง publish ต้องใส่เหตุผล (อย่างน้อย ${REASON_MIN} ตัวอักษร)`,
+          reason: `การเปลี่ยนคะแนนเต็มหลังเผยแพร่ ต้องใส่เหตุผล (อย่างน้อย ${REASON_MIN} ตัวอักษร)`,
         });
       }
     }
@@ -229,11 +247,12 @@ export async function updateScoreItem(
           action: "SCORE_EDIT_AFTER_PUBLISH",
           targetType: "ScoreItem",
           targetId: scoreItemId,
+          targetLabel: updated.name,
           reason: reasonTrimmed,
           ipAddress: ctx.ipAddress,
           userAgent: ctx.userAgent,
-          before: { fullScore: current.fullScore },
-          after: { fullScore: updated.fullScore },
+          before: { name: current.name, fullScore: current.fullScore },
+          after: { name: updated.name, fullScore: updated.fullScore },
         },
         tx
       );
@@ -261,7 +280,10 @@ export async function publishScoreItem(
 ): Promise<ScoreItem> {
   return db.$transaction(async (tx) => {
     const current = await tx.scoreItem.findUnique({
-      where: { id: scoreItemId },
+      where: {
+        id: scoreItemId,
+        OR: [{ assignment: null }, { assignment: studentAssignment() }],
+      },
       select: {
         id: true,
         courseOfferingId: true,
@@ -429,7 +451,11 @@ function validateName(name: string): void {
 }
 
 function validateFullScore(fullScore: number): void {
-  if (!Number.isInteger(fullScore) || fullScore <= 0) {
+  if (
+    !Number.isInteger(fullScore) ||
+    fullScore <= 0 ||
+    fullScore > 2147483647
+  ) {
     throw new ValidationError({
       fullScore: "คะแนนเต็มต้องเป็นจำนวนเต็มบวก",
     });

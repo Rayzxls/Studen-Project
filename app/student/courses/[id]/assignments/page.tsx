@@ -1,3 +1,4 @@
+import { studentAssignment } from "@/lib/publishing/visibility";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import {
@@ -210,7 +211,7 @@ export default async function StudentAssignmentsListPage({
   if (!course) notFound();
 
   const assignments = await db.assignment.findMany({
-    where: { courseOfferingId: id },
+    where: { courseOfferingId: id, ...studentAssignment() },
     select: {
       id: true,
       title: true,

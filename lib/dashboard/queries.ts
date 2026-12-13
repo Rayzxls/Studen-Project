@@ -1,3 +1,4 @@
+import { studentAssignment } from "@/lib/publishing/visibility";
 /**
  * Shared dashboard read queries — Phase 10A foundation for Phase 11D.
  *
@@ -66,7 +67,12 @@ export async function getTeacherStats(
 
   const ungradedSubmissions = await db.submission.count({
     where: {
-      assignment: { courseOfferingId: { in: courseIds }, isScored: true },
+      assignment: {
+        cancelledAt: null,
+        deletedAt: null,
+        courseOfferingId: { in: courseIds },
+        isScored: true,
+      },
       status: {
         in: [SubmissionStatus.SUBMITTED, SubmissionStatus.LATE_SUBMITTED],
       },
@@ -143,6 +149,7 @@ export async function getStudentStats(
   // Pending assignments — own submission missing/draft and not past close.
   const pendingAssignments = await db.assignment.count({
     where: {
+      ...studentAssignment(),
       courseOfferingId: { in: courseIds },
       OR: [
         {

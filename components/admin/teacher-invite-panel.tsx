@@ -11,6 +11,8 @@ import {
   type InviteState,
 } from "@/app/admin/teachers/invites/actions";
 
+import type { InvitePreview } from "@/lib/identity/teacher-invite-batch";
+
 export type InviteRow = {
   inviteId: string;
   email: string;
@@ -39,6 +41,7 @@ export function TeacherInvitePanel({ invites }: { invites: InviteRow[] }) {
     issueInviteAction,
     {}
   );
+  const [filename, setFilename] = useState("");
   const [bulkState, bulkFormAction, bulkPending] = useActionState<
     BulkInviteState,
     FormData
@@ -62,7 +65,11 @@ export function TeacherInvitePanel({ invites }: { invites: InviteRow[] }) {
         <div className="mt-5 inline-flex rounded-lg bg-black/[0.04] p-1">
           <button
             type="button"
-            onClick={() => setMode("single")}
+            disabled={bulkPending}
+            onClick={() => {
+              setFilename("");
+              setMode("single");
+            }}
             className={`inline-flex min-h-9 items-center gap-2 rounded-md px-3 text-sm font-medium transition-colors ${
               mode === "single"
                 ? "bg-white text-black shadow-sm"
@@ -121,18 +128,29 @@ export function TeacherInvitePanel({ invites }: { invites: InviteRow[] }) {
               {pending ? "กำลังสร้าง…" : "สร้างคำเชิญ"}
             </button>
           </form>
+        ) : bulkState.preview ? (
+          <InviteReview
+            preview={bulkState.preview}
+            filename={bulkState.preview.filename}
+            action={bulkFormAction}
+            pending={bulkPending}
+          />
         ) : (
-          <form action={bulkFormAction} className="mt-4 space-y-3">
+          <form
+            action={bulkFormAction}
+            onReset={() => setFilename("")}
+            className="mt-4 space-y-3"
+          >
             <label
               htmlFor="invite-csv"
               className="flex min-h-28 cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-black/15 bg-black/[0.015] px-4 text-center transition-colors hover:border-blue-300 hover:bg-blue-50/40"
             >
               <Upload className="h-5 w-5 text-blue-600" />
               <span className="mt-2 text-sm font-medium text-black/75">
-                เลือกไฟล์รายชื่อครู
+                {filename || "เลือกไฟล์รายชื่อครู"}
               </span>
               <span className="mt-1 text-xs text-black/45">
-                CSV ที่มีคอลัมน์ email รองรับครั้งละไม่เกิน 500 อีเมล
+                CSV ที่มีคอลัมน์ email ไม่เกิน 500 แถว และ 1 MB
               </span>
               <input
                 id="invite-csv"
@@ -140,7 +158,11 @@ export function TeacherInvitePanel({ invites }: { invites: InviteRow[] }) {
                 type="file"
                 accept=".csv,text/csv"
                 required
+                disabled={bulkPending}
                 className="sr-only"
+                onChange={(e) =>
+                  setFilename(e.currentTarget.files?.[0]?.name ?? "")
+                }
               />
             </label>
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -156,7 +178,7 @@ export function TeacherInvitePanel({ invites }: { invites: InviteRow[] }) {
                 className="btn-primary btn-sm"
                 disabled={bulkPending}
               >
-                {bulkPending ? "กำลังสร้างคำเชิญ…" : "นำเข้าและสร้างคำเชิญ"}
+                {bulkPending ? "กำลังตรวจสอบ…" : "ตรวจสอบรายชื่อ"}
               </button>
             </div>
           </form>
@@ -222,6 +244,87 @@ export function TeacherInvitePanel({ invites }: { invites: InviteRow[] }) {
   );
 }
 
+function InviteReview({
+  preview,
+  filename,
+  action,
+  pending,
+}: {
+  preview: InvitePreview;
+  filename: string;
+  action: (data: FormData) => void;
+  pending: boolean;
+}) {
+  const labels = {
+    ready: "พร้อมเชิญ",
+    duplicate: "ซ้ำในไฟล์",
+    invalid: "อีเมลไม่ถูกต้อง",
+    existing: "มีบัญชีแล้ว",
+    pending: "มีคำเชิญอยู่แล้ว",
+  };
+  const ready = preview.rows.filter((row) => row.status === "ready").length;
+  return (
+    <form action={action} className="mt-5 space-y-4">
+      <div role="status">
+        <h3 className="font-medium break-all">
+          ตรวจสอบรายชื่อครู · {filename}
+        </h3>
+        <p className="mt-1 text-sm">
+          ทั้งหมด {preview.rows.length} แถว · พร้อมเชิญ {ready} · ข้าม{" "}
+          {preview.rows.length - ready}
+        </p>
+        <p className="mt-1 text-xs text-ink-soft">
+          ยังไม่สร้างคำเชิญ ยืนยันภายใน 15 นาที เฉพาะแถวที่พร้อมเชิญเท่านั้น
+        </p>
+      </div>
+      <div className="max-h-80 overflow-auto rounded-lg border border-hairline">
+        <table className="table w-full text-left">
+          <thead className="sticky top-0 bg-surface">
+            <tr>
+              <th>แถว</th>
+              <th>อีเมลครู</th>
+              <th>ผลตรวจ</th>
+            </tr>
+          </thead>
+          <tbody>
+            {preview.rows.map((r) => (
+              <tr key={r.row}>
+                <td>{r.row}</td>
+                <td className="break-all">{r.email || "ไม่มีอีเมล"}</td>
+                <td
+                  className={
+                    r.status === "ready" ? "text-green-700" : "text-amber-700"
+                  }
+                >
+                  {labels[r.status]}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div className="flex flex-wrap justify-end gap-2">
+        <button
+          name="intent"
+          value="cancel"
+          disabled={pending}
+          className="btn-secondary btn-sm"
+        >
+          ยกเลิกและเลือกไฟล์ใหม่
+        </button>
+        <button
+          name="intent"
+          value="confirm"
+          disabled={pending || !ready}
+          className="btn-primary btn-sm"
+        >
+          {pending ? "กำลังดำเนินการ…" : `ยืนยันสร้างคำเชิญ ${ready} คน`}
+        </button>
+      </div>
+    </form>
+  );
+}
+
 function ErrorMessage({
   message,
   detail,
@@ -264,20 +367,6 @@ function BulkInviteResult({
               />
             ))}
           </div>
-        </div>
-      )}
-      {result.failed.length > 0 && (
-        <div className="rounded-xl border border-orange-200 bg-orange-50 p-4">
-          <p className="text-sm font-medium text-orange-700">
-            ไม่ได้สร้าง {result.failed.length.toLocaleString("th-TH")} รายการ
-          </p>
-          <ul className="mt-2 space-y-1 text-xs text-orange-700">
-            {result.failed.map((failure) => (
-              <li key={failure.email}>
-                {failure.email}: {failure.error}
-              </li>
-            ))}
-          </ul>
         </div>
       )}
     </div>
