@@ -3,6 +3,8 @@
 import { redirect } from "next/navigation";
 
 import { HttpError } from "@/lib/errors";
+import { db } from "@/lib/db/client";
+import { ownerRecovery } from "@/lib/identity/owner-recovery";
 import { identityFoundationMutationsEnabled } from "@/lib/identity/feature-flags";
 import { createPrismaPasswordRecoveryService } from "@/lib/identity/password-recovery-prisma";
 import { getRequestMeta } from "@/lib/utils/request";
@@ -10,6 +12,27 @@ import type { SetNewPasswordState } from "@/components/auth/set-new-password-for
 
 const INVALID_LINK =
   "ลิงก์ไม่ถูกต้องหรือหมดอายุ กรุณาขอลิงก์ใหม่จากหน้าลืมรหัสผ่าน";
+
+export async function completeOwnerRecoveryAction(
+  _prev: SetNewPasswordState,
+  formData: FormData
+): Promise<SetNewPasswordState> {
+  const code = String(formData.get("token") ?? "");
+  const password = String(formData.get("password") ?? "");
+  if (password !== formData.get("confirmPassword"))
+    return { error: "รหัสผ่านทั้งสองช่องไม่ตรงกัน" };
+  const failed = {
+    error:
+      "ตั้งรหัสผ่านไม่ได้ โปรดตรวจเงื่อนไขรหัสผ่านและใช้ลิงก์ล่าสุดที่ยังไม่หมดอายุ",
+  };
+  try {
+    if (!(await ownerRecovery(db, process.env).complete(code, password)))
+      return failed;
+  } catch {
+    return failed;
+  }
+  redirect("/login?reset=success");
+}
 
 function messageForError(error: unknown): string {
   if (!(error instanceof HttpError)) {

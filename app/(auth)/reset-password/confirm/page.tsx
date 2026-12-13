@@ -2,6 +2,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { SetNewPasswordForm } from "@/components/auth/set-new-password-form";
+import { OwnerPasswordForm } from "@/components/auth/owner-password-form";
+import { ownerPolicy } from "@/lib/identity/owner-recovery";
 import { identityFoundationMutationsEnabled } from "@/lib/identity/feature-flags";
 import { readPasswordResetToken } from "@/lib/identity/password-reset-token";
 import { completePasswordResetAction } from "./actions";
@@ -9,7 +11,7 @@ import { completePasswordResetAction } from "./actions";
 export const dynamic = "force-dynamic";
 
 type PageProps = {
-  searchParams: Promise<{ token?: string }>;
+  searchParams: Promise<{ token?: string; owner?: string }>;
 };
 
 export default async function ConfirmPasswordResetPage({
@@ -21,7 +23,11 @@ export default async function ConfirmPasswordResetPage({
     notFound();
   }
 
-  const { token } = await searchParams;
+  const { token, owner } = await searchParams;
+  if (owner === "1") {
+    if (!ownerPolicy(process.env) || token) notFound();
+    return <OwnerPasswordForm />;
+  }
   const secret = process.env.AUTH_SECRET ?? "";
 
   // A parse-only check for a friendly early error; the fingerprint and account
