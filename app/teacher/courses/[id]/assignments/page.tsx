@@ -50,10 +50,12 @@ export default async function AssignmentsListPage({ params }: PageProps) {
   const renderNow = Date.now();
 
   const assignments = await db.assignment.findMany({
-    where: { courseOfferingId: id },
+    where: { courseOfferingId: id, deletedAt: null, cancelledAt: null },
     select: {
       id: true,
       title: true,
+      draftedAt: true,
+      editedAt: true,
       description: true,
       dueAt: true,
       allowText: true,
@@ -165,6 +167,8 @@ export default async function AssignmentsListPage({ params }: PageProps) {
                       <div className="flex items-center gap-2">
                         <p className="truncate text-sm font-medium text-black">
                           {a.title}
+                          {a.draftedAt && " · ฉบับร่าง"}
+                          {a.editedAt && " · แก้ไขแล้ว"}
                         </p>
                         {a.isScored && (
                           <span className="badge-info">นับคะแนน</span>

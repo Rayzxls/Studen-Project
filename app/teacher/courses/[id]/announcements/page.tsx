@@ -53,6 +53,8 @@ export default async function TeacherAnnouncementsListPage({
       title: true,
       body: true,
       postedAt: true,
+      editedAt: true,
+      draftedAt: true,
       linkUrls: true,
     },
     orderBy: [{ postedAt: "desc" }, { id: "desc" }],
@@ -113,7 +115,9 @@ export default async function TeacherAnnouncementsListPage({
                       </p>
                       <p className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-black/50">
                         <span>
-                          โพสต์เมื่อ {formatThaiDateShort(a.postedAt)}
+                          {a.draftedAt && "ฉบับร่าง · "}โพสต์เมื่อ{" "}
+                          {formatThaiDateShort(a.postedAt)}{" "}
+                          {a.editedAt && " · แก้ไขแล้ว"}
                         </span>
                         {linkCount > 0 && (
                           <span className="inline-flex items-center gap-0.5">

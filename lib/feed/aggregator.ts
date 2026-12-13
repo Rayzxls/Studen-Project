@@ -45,6 +45,8 @@ export interface FeedItem {
   detail?: string | null;
   /** Teacher-facing scheduled publishing time. */
   publishAt?: Date | null;
+  draftedAt?: Date | null;
+  editedAt?: Date | null;
   /** Notification sweep claim time; not proof that the post was opened. */
   notifiedAt?: Date | null;
   /** Optional Lesson ownership for Assignment/Material Feed flags. */
@@ -154,6 +156,8 @@ async function aggregateFeed(
       includeKind("ASSIGNMENT")
         ? db.assignment.findMany({
             where: {
+              cancelledAt: null,
+              deletedAt: null,
               courseOfferingId: courseInFilter,
               // AND, not sibling spreads: the publish gate and the cursor are
               // both an OR, and the second would silently replace the first.
@@ -182,6 +186,8 @@ async function aggregateFeed(
               linkUrls: true,
               dueAt: true,
               publishAt: true,
+              draftedAt: true,
+              editedAt: true,
               notifiedAt: true,
               createdAt: true,
               lessonId: true,
@@ -230,6 +236,8 @@ async function aggregateFeed(
               fileAttachmentIds: true,
               linkUrls: true,
               publishAt: true,
+              draftedAt: true,
+              editedAt: true,
               notifiedAt: true,
               postedAt: true,
               lessonId: true,
@@ -274,6 +282,8 @@ async function aggregateFeed(
               fileAttachmentIds: true,
               linkUrls: true,
               publishAt: true,
+              draftedAt: true,
+              editedAt: true,
               notifiedAt: true,
               postedAt: true,
               postedBy: {
@@ -374,6 +384,8 @@ async function aggregateFeed(
         title: a.title,
         detail: a.dueAt ? a.dueAt.toISOString() : null,
         publishAt: a.publishAt,
+        draftedAt: a.draftedAt,
+        editedAt: a.editedAt,
         notifiedAt: a.notifiedAt,
         lessonId: a.lessonId,
         lessonTitle: a.lesson?.title ?? null,
@@ -404,6 +416,8 @@ async function aggregateFeed(
         lessonTitle: m.lesson?.title ?? null,
         bodyPreview: truncatePreview(m.body),
         publishAt: m.publishAt,
+        draftedAt: m.draftedAt,
+        editedAt: m.editedAt,
         notifiedAt: m.notifiedAt,
         authorName:
           teacherFullName(m.postedBy?.teacher) ??
@@ -430,6 +444,8 @@ async function aggregateFeed(
         sortAt: an.postedAt,
         title: an.title,
         publishAt: an.publishAt,
+        draftedAt: an.draftedAt,
+        editedAt: an.editedAt,
         notifiedAt: an.notifiedAt,
         bodyPreview: truncatePreview(an.body),
         authorName:

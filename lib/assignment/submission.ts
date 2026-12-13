@@ -1,3 +1,4 @@
+import { studentAssignment } from "@/lib/publishing/visibility";
 /**
  * Submission lifecycle — Phase 6 · ADR-0020
  *
@@ -120,10 +121,16 @@ export async function ensureSubmission(
   assignmentId: string,
   enrollmentId: string
 ): Promise<{ id: string; status: Submission["status"] }> {
-  return db.$transaction(
-    (tx) => findOrCreateSubmission(tx, assignmentId, enrollmentId),
-    TX_OPTS
-  );
+  return db.$transaction(async (tx) => {
+    if (
+      !(await tx.assignment.findUnique({
+        where: { id: assignmentId, ...studentAssignment() },
+        select: { id: true },
+      }))
+    )
+      throw new NotFound("assignment_not_found");
+    return findOrCreateSubmission(tx, assignmentId, enrollmentId);
+  }, TX_OPTS);
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -180,7 +187,7 @@ export async function submitVersion(
   return db.$transaction(async (tx) => {
     // Fetch Assignment + check window + channel.
     const assignment = await tx.assignment.findUnique({
-      where: { id: input.assignmentId },
+      where: { id: input.assignmentId, ...studentAssignment(now) },
       select: {
         id: true,
         courseOfferingId: true,
@@ -344,7 +351,7 @@ export async function withdrawSubmission(
 
   await db.$transaction(async (tx) => {
     const submission = await tx.submission.findUnique({
-      where: { id: input.submissionId },
+      where: { id: input.submissionId, assignment: studentAssignment() },
       select: {
         id: true,
         status: true,
@@ -452,7 +459,10 @@ export async function hideSubmissionVersion(
 
   await db.$transaction(async (tx) => {
     const version = await tx.submissionVersion.findUnique({
-      where: { id: input.versionId },
+      where: {
+        id: input.versionId,
+        submission: { assignment: studentAssignment() },
+      },
       select: {
         id: true,
         versionNumber: true,
@@ -554,7 +564,7 @@ export async function returnSubmission(
 
   await db.$transaction(async (tx) => {
     const submission = await tx.submission.findUnique({
-      where: { id: parsed.submissionId },
+      where: { id: parsed.submissionId, assignment: studentAssignment() },
       select: {
         id: true,
         status: true,
@@ -687,7 +697,7 @@ export async function gradeSubmission(
 ): Promise<void> {
   await db.$transaction(async (tx) => {
     const submission = await tx.submission.findUnique({
-      where: { id: input.submissionId },
+      where: { id: input.submissionId, assignment: studentAssignment() },
       select: {
         id: true,
         status: true,

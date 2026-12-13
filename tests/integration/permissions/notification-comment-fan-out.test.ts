@@ -23,6 +23,7 @@ import { db } from "@/lib/db/client";
 import { Conflict, Forbidden } from "@/lib/errors";
 import {
   createComment,
+  privateThreadAccess,
   editComment,
   selfDeleteComment,
   moderateDeleteComment,
@@ -196,6 +197,84 @@ describe("createComment — CLASS_WIDE thread fan-out", () => {
 });
 
 describe("createComment — PRIVATE on Submission", () => {
+  it("keeps a draft question and teacher reply between active participants only", async () => {
+    const a = await makeAssignment();
+    const enrollment = await enrollStudent(
+      ctx.courseOfferingId,
+      ctx.studentUserId
+    );
+    await enrollStudent(ctx.courseOfferingId, ctx.otherStudentUserId);
+    const sub = await db.submission.create({
+      data: {
+        assignmentId: a.id,
+        enrollmentId: enrollment.id,
+        status: "DRAFT",
+      },
+    });
+    const student = {
+      actorUserId: ctx.studentUserId,
+      actorRole: "STUDENT" as const,
+    };
+    const teacher = {
+      actorUserId: ctx.teacherUserId,
+      actorRole: "TEACHER" as const,
+    };
+    const input = {
+      ownerType: "SUBMISSION" as const,
+      ownerId: sub.id,
+      scope: "PRIVATE" as const,
+      body: "question",
+    };
+    for (const actor of [student, teacher]) {
+      expect(
+        await privateThreadAccess(sub.id, actor, ctx.courseOfferingId)
+      ).toMatchObject({ readOnly: false });
+      expect(
+        await privateThreadAccess(sub.id, actor, "wrong-course")
+      ).toBeNull();
+    }
+    for (const actor of [
+      { ...student, actorUserId: ctx.otherStudentUserId },
+      { ...teacher, actorUserId: ctx.otherTeacherUserId },
+      { ...teacher, actorRole: "ADMIN" as const },
+    ]) {
+      expect(await privateThreadAccess(sub.id, actor)).toBeNull();
+      await expect(createComment(input, actor)).rejects.toBeInstanceOf(
+        Forbidden
+      );
+    }
+    const question = await createComment(input, student);
+    const answer = await createComment({ ...input, body: "answer" }, teacher);
+    const notices = await db.notification.findMany({
+      where: { sourceEntityId: { in: [question.id, answer.id] } },
+      select: { recipientId: true, sourceEntityId: true, payloadJson: true },
+    });
+    expect(notices).toHaveLength(2);
+    expect(notices).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          sourceEntityId: question.id,
+          recipientId: ctx.teacherUserId,
+          payloadJson: expect.objectContaining({ submissionId: sub.id }),
+        }),
+        expect.objectContaining({
+          sourceEntityId: answer.id,
+          recipientId: ctx.studentUserId,
+        }),
+      ])
+    );
+    expect(
+      await db.submission.findUnique({ where: { id: sub.id } })
+    ).toMatchObject({ status: "DRAFT" });
+    await db.enrollment.update({
+      where: { id: enrollment.id },
+      data: { removedAt: new Date() },
+    });
+    expect(await privateThreadAccess(sub.id, student)).toBeNull();
+    await expect(createComment(input, student)).rejects.toBeInstanceOf(
+      Forbidden
+    );
+  });
   it("notifies the other party only (teacher → student of the submission)", async () => {
     const a = await makeAssignment();
     await enrollStudent(ctx.courseOfferingId, ctx.studentUserId);

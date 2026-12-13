@@ -101,6 +101,7 @@ export default async function AdminAuditPage({ searchParams }: PageProps) {
           OR: [
             { targetType: { contains: targetQ, mode: "insensitive" } },
             { targetId: { contains: targetQ, mode: "insensitive" } },
+            { targetLabel: { contains: targetQ, mode: "insensitive" } },
           ],
         }
       : {}),
@@ -239,12 +240,12 @@ export default async function AdminAuditPage({ searchParams }: PageProps) {
           </div>
           <div>
             <label className="mb-1 block text-xs font-medium text-ink-soft">
-              ค้นหา Target (type หรือ id)
+              ค้นหาจากชื่อ ประเภท หรือรหัสรายการ
             </label>
             <input
               name="target"
               defaultValue={targetQ}
-              placeholder="เช่น ScoreItem"
+              placeholder="เช่น ใบงานที่ 1"
               className="input"
             />
           </div>

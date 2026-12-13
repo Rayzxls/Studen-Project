@@ -6,6 +6,7 @@ import { requireRole } from "@/lib/auth/guards";
 import { HttpError, ValidationError } from "@/lib/errors";
 import {
   publishScheduledNow,
+  withdrawSchedule,
   reschedulePublishAt,
 } from "@/lib/publishing/reschedule";
 import type { ScheduledContentKind } from "@/lib/publishing/schedule";
@@ -54,6 +55,8 @@ export async function reschedulePublishingAction(
   try {
     await reschedulePublishAt(kind, itemId, publishAt, {
       actorUserId: session.user.id,
+      courseId,
+      expectedTime: String(formData.get("expectedTime") ?? ""),
     });
   } catch (err) {
     return toState(err);
@@ -75,7 +78,15 @@ export async function publishNowAction(
   if (!courseId || !itemId || !kind) return { error: "missing_ids" };
 
   try {
-    await publishScheduledNow(kind, itemId, { actorUserId: session.user.id });
+    const change =
+      formData.get("intent") === "draft"
+        ? withdrawSchedule
+        : publishScheduledNow;
+    await change(kind, itemId, {
+      actorUserId: session.user.id,
+      courseId,
+      expectedTime: String(formData.get("expectedTime") ?? ""),
+    });
   } catch (err) {
     return toState(err);
   }
@@ -87,7 +98,8 @@ export async function publishNowAction(
 /** Both the teacher's own surfaces and the class feed change the moment a
  *  publish time moves, so neither may serve a cached answer afterwards. */
 function revalidatePaths(courseId: string): void {
-  revalidatePath(`/teacher/courses/${courseId}/schedule`);
+  revalidatePath(`/teacher/courses/${courseId}`, "layout");
+  revalidatePath(`/student/courses/${courseId}`, "layout");
   revalidatePath(`/teacher/courses/${courseId}/feed`);
   revalidatePath(`/student/courses/${courseId}/feed`);
 }

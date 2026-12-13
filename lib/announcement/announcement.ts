@@ -1,8 +1,8 @@
+import { recordContent } from "@/lib/publishing/history";
 /**
  * Announcement mutations — Phase 7 · P7-3
  *
- * Mirrors lib/material — same edit-free + Verbose posture (Q4.2),
- * Important audit only on soft-delete. Title is optional (Q4.1 = b).
+ * Record edits and lifecycle changes inside the content transaction.
  */
 
 import type { Announcement, Prisma } from "@prisma/client";
@@ -43,9 +43,10 @@ export async function createAnnouncement(
   const created = await db.$transaction(async (tx) => {
     const course = await tx.courseOffering.findUnique({
       where: { id: parsed.courseOfferingId },
-      select: { teacherId: true, name: true },
+      select: { teacherId: true, name: true, archivedAt: true },
     });
     if (!course) throw new NotFound("course_not_found");
+    if (course.archivedAt) throw new Forbidden("course_archived");
     courseName = course.name;
     if (course.teacherId !== ctx.actorUserId) {
       throw new Forbidden("not_course_owner");
@@ -87,6 +88,13 @@ export async function createAnnouncement(
 
     // A scheduled post notifies when it goes live, not when it is written
     // (ADR-0046). The sweep fans out for it later.
+    await recordContent(
+      tx,
+      ctx.actorUserId,
+      "CONTENT_CREATED",
+      "Announcement",
+      announcement
+    );
     if (!liveNow) return announcement;
 
     const teacher = await tx.teacher.findUniqueOrThrow({
@@ -136,21 +144,20 @@ export async function updateAnnouncement(
   return db.$transaction(async (tx) => {
     const current = await tx.announcement.findUnique({
       where: { id: announcementId },
-      select: {
-        id: true,
-        deletedAt: true,
-        course: { select: { teacherId: true } },
-      },
+      include: { course: { select: { teacherId: true, archivedAt: true } } },
     });
     if (!current) throw new NotFound("announcement_not_found");
     if (current.deletedAt !== null) throw new NotFound("announcement_deleted");
+    if (current.course.archivedAt) throw new Forbidden("course_archived");
+
     if (current.course.teacherId !== ctx.actorUserId) {
       throw new Forbidden("not_course_owner");
     }
 
-    return tx.announcement.update({
-      where: { id: announcementId },
+    const updated = await tx.announcement.update({
+      where: { id: announcementId, deletedAt: null },
       data: {
+        editedAt: new Date(),
         ...(parsed.title !== undefined && {
           title: parsed.title?.trim() ? parsed.title.trim() : null,
         }),
@@ -163,6 +170,18 @@ export async function updateAnnouncement(
         }),
       },
     });
+    await recordContent(
+      tx,
+      ctx.actorUserId,
+      "CONTENT_EDITED",
+      "Announcement",
+      updated,
+      current,
+      Object.keys(parsed).filter(
+        (k) => parsed[k as keyof typeof parsed] !== undefined
+      )
+    );
+    return updated;
   }, TX_OPTS);
 }
 
@@ -190,10 +209,11 @@ export async function softDeleteAnnouncement(
         courseOfferingId: true,
         title: true,
         deletedAt: true,
-        course: { select: { teacherId: true } },
+        course: { select: { teacherId: true, archivedAt: true } },
       },
     });
     if (!current) throw new NotFound("announcement_not_found");
+    if (current.course.archivedAt) throw new Forbidden("course_archived");
     if (current.deletedAt !== null) {
       throw new ValidationError({ _: "announcement_already_deleted" });
     }
@@ -218,6 +238,7 @@ export async function softDeleteAnnouncement(
         action: "ANNOUNCEMENT_DELETED",
         targetType: "Announcement",
         targetId: announcementId,
+        targetLabel: current.title || "ประกาศไม่มีหัวข้อ",
         reason,
         ipAddress: ctx.ipAddress,
         userAgent: ctx.userAgent,

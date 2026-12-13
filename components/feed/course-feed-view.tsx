@@ -279,6 +279,12 @@ function FeedCard({
         </div>
       </header>
 
+      {item.draftedAt && (
+        <span className="badge badge-info">ฉบับร่าง · นักเรียนยังไม่เห็น</span>
+      )}
+      {item.editedAt && (
+        <span className="text-xs text-ink-mute">แก้ไขแล้ว</span>
+      )}
       {scheduledForFuture && item.publishAt && (
         <div className="mx-5 mt-4 flex items-center gap-2 rounded-xl border border-hairline bg-blue-50 px-3 py-2 text-xs text-blue-700">
           <CalendarClock className="h-4 w-4 shrink-0" aria-hidden="true" />

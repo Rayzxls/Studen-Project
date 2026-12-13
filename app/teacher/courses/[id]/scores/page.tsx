@@ -1,3 +1,4 @@
+import { EditScoreItemDialog } from "@/components/scoring/edit-score-item-dialog";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import {
@@ -38,7 +39,13 @@ export default async function ScoresListPage({ params }: PageProps) {
 
   const [items, enrollments, activeMemberCount] = await Promise.all([
     db.scoreItem.findMany({
-      where: { courseOfferingId: id },
+      where: {
+        courseOfferingId: id,
+        OR: [
+          { assignment: null },
+          { assignment: { deletedAt: null, cancelledAt: null } },
+        ],
+      },
       select: {
         id: true,
         name: true,
@@ -247,11 +254,11 @@ export default async function ScoresListPage({ params }: PageProps) {
                 return (
                   <li
                     key={item.id}
-                    className="-mx-2 flex items-center gap-2 px-2"
+                    className="-mx-2 flex flex-wrap items-center gap-2 px-2 py-1"
                   >
                     <Link
                       href={target.href}
-                      className="-mx-2 flex flex-1 items-center justify-between gap-3 rounded-lg px-2 py-3 transition-colors hover:bg-slate-50/60"
+                      className="-mx-2 flex min-w-0 basis-full sm:flex-1 items-center justify-between gap-3 rounded-lg px-2 py-3 transition-colors hover:bg-slate-50/60"
                     >
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
@@ -294,6 +301,20 @@ export default async function ScoresListPage({ params }: PageProps) {
                       </span>
                     </Link>
                     <div className="flex shrink-0 items-center gap-1">
+                      {!isQuizLinked && (
+                        <EditScoreItemDialog
+                          key={JSON.stringify([
+                            item.name,
+                            item.fullScore,
+                            published,
+                          ])}
+                          courseId={id}
+                          scoreItemId={item.id}
+                          name={item.name}
+                          fullScore={item.fullScore}
+                          published={published}
+                        />
+                      )}
                       {!published && !isQuizLinked && (
                         <PublishScoreItemDialog
                           courseId={id}

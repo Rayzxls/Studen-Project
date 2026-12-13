@@ -33,6 +33,8 @@ const KIND_LABELS: Record<ScheduledContentKind, string> = {
 };
 
 const ERROR_MESSAGES: Record<string, string> = {
+  course_archived: "รายวิชานี้สิ้นสุดแล้ว",
+  stale_schedule: "รายการเปลี่ยนไปแล้ว กรุณารีเฟรชหน้า",
   already_published: "โพสต์นี้เผยแพร่ไปแล้ว — รีเฟรชหน้าเพื่อดูสถานะล่าสุด",
   not_course_owner: "ไม่มีสิทธิ์แก้ไขโพสต์ของรายวิชานี้",
   scheduled_content_not_found: "ไม่พบโพสต์นี้แล้ว",
@@ -51,16 +53,19 @@ export function ReschedulePublishingDialog({
   kind,
   itemId,
   publishAt,
+  draftedAt,
 }: {
   courseId: string;
   kind: ScheduledContentKind;
   itemId: string;
   /** Serialized so the dialog stays usable from a server-rendered list. */
   publishAt: string;
+  draftedAt?: string;
 }) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const router = useRouter();
   const scheduled = new Date(publishAt);
+  const verb = draftedAt ? "ตั้งเวลา" : "เลื่อนเวลา";
 
   const [moveState, moveAction, isMoving] = useActionState<
     RescheduleState,
@@ -95,9 +100,9 @@ export function ReschedulePublishingDialog({
         type="button"
         className="btn-ghost btn-sm cursor-pointer"
         onClick={() => dialogRef.current?.showModal()}
-        aria-label={`เลื่อนเวลาเผยแพร่${label}`}
+        aria-label={`${verb}เผยแพร่${label}`}
       >
-        <CalendarClock className="h-3.5 w-3.5" aria-hidden="true" /> เลื่อนเวลา
+        <CalendarClock className="h-3.5 w-3.5" aria-hidden="true" /> {verb}
       </button>
 
       <dialog
@@ -106,22 +111,33 @@ export function ReschedulePublishingDialog({
       >
         <div className="p-6">
           <h3 className="text-lg font-medium text-ink">
-            เลื่อนเวลาเผยแพร่{label}
+            {verb}เผยแพร่{label}
           </h3>
           <p className="mt-1 text-xs text-ink-mute">
-            ตั้งไว้ {formatThaiDateShort(scheduled)} เวลา{" "}
-            {formatBangkokTime(scheduled)} น. · นักเรียนยังไม่เห็นโพสต์นี้
+            {draftedAt ? (
+              "ฉบับร่าง · นักเรียนยังไม่เห็นโพสต์นี้"
+            ) : (
+              <>
+                ตั้งไว้ {formatThaiDateShort(scheduled)} เวลา{" "}
+                {formatBangkokTime(scheduled)} น. · นักเรียนยังไม่เห็นโพสต์นี้
+              </>
+            )}
           </p>
 
           <form action={moveAction} className="mt-4">
             <input type="hidden" name="courseId" value={courseId} />
             <input type="hidden" name="itemId" value={itemId} />
+            <input
+              type="hidden"
+              name="expectedTime"
+              value={draftedAt ?? publishAt}
+            />
             <input type="hidden" name="kind" value={kind} />
 
             <DateTimeField
               name="publishAt"
               futureOnly
-              defaultValue={formatPublishAtInput(scheduled)}
+              defaultValue={draftedAt ? "" : formatPublishAtInput(scheduled)}
               aria-label="เวลาเผยแพร่ใหม่"
             />
 
@@ -137,7 +153,7 @@ export function ReschedulePublishingDialog({
                 className="btn-ghost btn-sm"
                 onClick={() => dialogRef.current?.close()}
               >
-                ยกเลิก
+                ปิด
               </button>
               <button
                 type="submit"
@@ -155,6 +171,11 @@ export function ReschedulePublishingDialog({
           >
             <input type="hidden" name="courseId" value={courseId} />
             <input type="hidden" name="itemId" value={itemId} />
+            <input
+              type="hidden"
+              name="expectedTime"
+              value={draftedAt ?? publishAt}
+            />
             <input type="hidden" name="kind" value={kind} />
 
             <p className="text-xs text-ink-mute">
@@ -175,6 +196,17 @@ export function ReschedulePublishingDialog({
               <Send className="h-3.5 w-3.5" aria-hidden="true" />
               {isPublishing ? "กำลังเผยแพร่…" : "เผยแพร่ทันที"}
             </button>
+            {!draftedAt && (
+              <button
+                type="submit"
+                name="intent"
+                value="draft"
+                disabled={isMoving || isPublishing}
+                className="btn-secondary btn-sm mt-3"
+              >
+                ยกเลิกตั้งเวลาและเก็บเป็นฉบับร่าง
+              </button>
+            )}
           </form>
         </div>
       </dialog>

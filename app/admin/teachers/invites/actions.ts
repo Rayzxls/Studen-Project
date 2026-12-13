@@ -7,9 +7,16 @@ import { HttpError, ValidationError } from "@/lib/errors";
 import { identityFoundationMutationsEnabled } from "@/lib/identity/feature-flags";
 import { createPrismaTeacherInviteService } from "@/lib/identity/teacher-invite-prisma";
 import {
-  parseTeacherInviteCsv,
+  MAX_CSV_BYTES,
   TeacherInviteCsvError,
 } from "@/lib/identity/teacher-invite-csv";
+
+import {
+  previewTeacherInvites,
+  confirmTeacherInvites,
+  type InvitePreview,
+} from "@/lib/identity/teacher-invite-batch";
+import { Prisma } from "@prisma/client";
 
 export type InviteState = {
   error?: string;
@@ -23,6 +30,7 @@ export type InviteState = {
 };
 
 export type BulkInviteState = {
+  preview?: InvitePreview & { filename: string };
   error?: string;
   detail?: string;
   result?: {
@@ -32,7 +40,6 @@ export type BulkInviteState = {
       expiresAt: string;
       replaced: number;
     }>;
-    failed: Array<{ email: string; error: string }>;
   };
 };
 
@@ -85,55 +92,60 @@ export async function issueInviteAction(
 }
 
 export async function issueBulkInvitesAction(
-  _prev: BulkInviteState,
+  previous: BulkInviteState,
   formData: FormData
 ): Promise<BulkInviteState> {
   const session = await requireRole(["ADMIN"]);
   if (!identityFoundationMutationsEnabled()) return { error: DISABLED_ERROR };
-
-  const file = formData.get("file");
-  if (!(file instanceof File) || file.size === 0) {
-    return { error: "กรุณาเลือกไฟล์ CSV" };
-  }
-
-  let rows;
-  try {
-    rows = parseTeacherInviteCsv(await file.text());
-  } catch (error) {
-    if (error instanceof TeacherInviteCsvError) {
-      return { error: error.message, detail: error.detail };
-    }
-    throw error;
-  }
-
-  const service = createPrismaTeacherInviteService();
-  const issued: NonNullable<BulkInviteState["result"]>["issued"] = [];
-  const failed: NonNullable<BulkInviteState["result"]>["failed"] = [];
-
-  for (const row of rows) {
+  const secret = process.env.AUTH_SECRET ?? "";
+  const actor = session.user.id;
+  if (formData.get("intent") === "cancel") return {};
+  if (formData.get("intent") === "confirm") {
+    if (!previous.preview) return { error: "กรุณาตรวจสอบไฟล์ก่อนยืนยัน" };
     try {
-      const invite = await service.issue({
-        actorUserId: session.user.id,
-        email: row.email,
-        occurredAt: new Date(),
-      });
-      issued.push({
-        email: invite.email,
-        rawToken: invite.rawToken,
-        expiresAt: invite.expiresAt.toISOString(),
-        replaced: invite.replacedInviteCount,
-      });
+      const issued = await confirmTeacherInvites(
+        actor,
+        previous.preview,
+        secret
+      );
+      revalidatePath("/admin/teachers/invites");
+      return { result: { issued } };
     } catch (error) {
-      if (error instanceof HttpError) {
-        failed.push({ email: row.email, error: inviteErrorMessage(error) });
-        continue;
+      if (
+        error instanceof HttpError ||
+        (error instanceof Prisma.PrismaClientKnownRequestError &&
+          ["P2034", "P2002"].includes(error.code))
+      ) {
+        return {
+          error:
+            "ข้อมูลเปลี่ยนแปลงหรือหมดเวลายืนยัน กรุณาเลือกไฟล์และตรวจสอบอีกครั้ง",
+        };
       }
       throw error;
     }
   }
 
-  revalidatePath("/admin/teachers/invites");
-  return { result: { issued, failed } };
+  const file = formData.get("file");
+  if (
+    !(file instanceof File) ||
+    !file.size ||
+    !file.name.toLowerCase().endsWith(".csv")
+  )
+    return { error: "กรุณาเลือกไฟล์ CSV" };
+  if (file.size > MAX_CSV_BYTES)
+    return { error: "ไฟล์ CSV ต้องมีขนาดไม่เกิน 1 MB" };
+  try {
+    return {
+      preview: {
+        ...(await previewTeacherInvites(actor, await file.text(), secret)),
+        filename: file.name,
+      },
+    };
+  } catch (error) {
+    if (error instanceof TeacherInviteCsvError)
+      return { error: error.message, detail: error.detail };
+    throw error;
+  }
 }
 
 export async function revokeInviteAction(

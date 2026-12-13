@@ -1,3 +1,4 @@
+import { privateThreadAccess } from "@/lib/assignment/comment";
 import { MessageSquare } from "lucide-react";
 import type { CommentOwnerType, CommentScope } from "@prisma/client";
 import type { Session } from "@/lib/auth/permissions";
@@ -65,6 +66,16 @@ export async function CommentsThread({
   // revalidate it. We reconstruct from ownerType + ids rather than
   // accepting a free-form path because callers compose URLs the same
   // way and the role split is fixed (teacher vs student).
+  if ((scope === "PRIVATE") !== (ownerType === "SUBMISSION")) return null;
+  const access =
+    scope === "PRIVATE"
+      ? await privateThreadAccess(
+          ownerId,
+          { actorUserId: session.user.id, actorRole: session.user.role },
+          courseOfferingId
+        )
+      : null;
+  if (scope === "PRIVATE" && !access) return null;
   const role = session.user.role;
   const rolePrefix = role === "TEACHER" ? "teacher" : "student";
   const revalidate =
@@ -176,6 +187,13 @@ export async function CommentsThread({
         </span>
       </div>
 
+      {access && (
+        <p className="mb-3 text-sm text-ink-soft">
+          {role === "TEACHER"
+            ? "เฉพาะคุณกับนักเรียนเจ้าของงาน"
+            : "เฉพาะคุณกับครูประจำวิชา เพื่อนในชั้นเรียนจะไม่เห็นข้อความนี้"}
+        </p>
+      )}
       {comments.length === 0 ? (
         <p
           className={
@@ -312,13 +330,18 @@ export async function CommentsThread({
         </ul>
       )}
 
-      <CommentComposer
-        ownerType={ownerType}
-        ownerId={ownerId}
-        scope={scope}
-        revalidate={revalidate}
-        variant={variant}
-      />
+      {access?.readOnly ? (
+        <p className="mt-3 text-xs text-ink-soft">อ่านได้อย่างเดียว</p>
+      ) : (
+        <CommentComposer
+          key={ownerId}
+          ownerType={ownerType}
+          ownerId={ownerId}
+          scope={scope}
+          revalidate={revalidate}
+          variant={variant}
+        />
+      )}
     </section>
   );
 }

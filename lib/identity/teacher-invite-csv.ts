@@ -1,8 +1,8 @@
 import Papa from "papaparse";
 import { z } from "zod";
 
-const MAX_CSV_BYTES = 1_000_000;
-const MAX_INVITES = 500;
+export const MAX_CSV_BYTES = 1_000_000;
+export const MAX_INVITES = 500;
 
 const EmailSchema = z.string().trim().toLowerCase().email().max(254);
 
@@ -21,7 +21,11 @@ export class TeacherInviteCsvError extends Error {
   }
 }
 
-export function parseTeacherInviteCsv(csvText: string): TeacherInviteCsvRow[] {
+export type CsvReviewRow = TeacherInviteCsvRow & {
+  status: "ready" | "invalid" | "duplicate" | "existing" | "pending";
+};
+
+export function reviewTeacherInviteCsv(csvText: string): CsvReviewRow[] {
   if (new TextEncoder().encode(csvText).byteLength > MAX_CSV_BYTES) {
     throw new TeacherInviteCsvError(
       "ไฟล์มีขนาดใหญ่เกินไป",
@@ -63,22 +67,32 @@ export function parseTeacherInviteCsv(csvText: string): TeacherInviteCsvRow[] {
   }
 
   const seen = new Set<string>();
-  const rows: TeacherInviteCsvRow[] = [];
-  const invalidRows: number[] = [];
-
-  parsed.data.forEach((raw, index) => {
+  return parsed.data.map((raw, index) => {
     const result = EmailSchema.safeParse(raw.email);
     const row = index + 2;
     if (!result.success) {
-      invalidRows.push(row);
-      return;
+      return {
+        row,
+        email: (raw.email ?? "").trim().slice(0, 255),
+        status: "invalid",
+      };
     }
 
-    if (seen.has(result.data)) return;
+    if (seen.has(result.data))
+      return { row, email: result.data, status: "duplicate" };
     seen.add(result.data);
-    rows.push({ row, email: result.data });
+    return { row, email: result.data, status: "ready" };
   });
+}
 
+export function parseTeacherInviteCsv(csvText: string): TeacherInviteCsvRow[] {
+  const reviewed = reviewTeacherInviteCsv(csvText);
+  const invalidRows = reviewed
+    .filter((r) => r.status === "invalid")
+    .map((r) => r.row);
+  const rows = reviewed
+    .filter((r) => r.status === "ready")
+    .map(({ row, email }) => ({ row, email }));
   if (invalidRows.length > 0) {
     throw new TeacherInviteCsvError(
       "พบอีเมลไม่ถูกต้องในไฟล์",

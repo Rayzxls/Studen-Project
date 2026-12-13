@@ -2,7 +2,7 @@
 
 import { useActionState, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Pencil, Trash2 } from "lucide-react";
+import { Pencil, Trash2, Ban } from "lucide-react";
 import {
   deleteAssignmentAction,
   updateAssignmentAction,
@@ -41,6 +41,12 @@ export function AssignmentRowActions({
         courseId={courseId}
         assignment={assignment}
         showLabels={showLabels}
+      />
+      <DeleteAssignmentDialog
+        courseId={courseId}
+        assignment={assignment}
+        showLabels={showLabels}
+        cancel
       />
       <DeleteAssignmentDialog
         courseId={courseId}
@@ -290,7 +296,9 @@ function DeleteAssignmentDialog({
   courseId,
   assignment,
   showLabels = false,
-}: AssignmentRowActionsProps) {
+  cancel = false,
+}: AssignmentRowActionsProps & { cancel?: boolean }) {
+  const label = cancel ? "ยกเลิกงาน" : "ลบการบ้าน";
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const router = useRouter();
   const [state, formAction, isPending] = useActionState<
@@ -318,11 +326,15 @@ function DeleteAssignmentDialog({
             ? "btn-ghost btn-sm text-red-700 hover:bg-red-50"
             : "cursor-pointer rounded-lg p-2 text-black/40 transition-colors duration-200 hover:bg-red-50 hover:text-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
         }
-        title="ลบการบ้าน"
-        aria-label="ลบการบ้าน"
+        title={label}
+        aria-label={label}
       >
-        <Trash2 className="h-4 w-4" aria-hidden="true" />
-        {showLabels && "ลบ"}
+        {cancel ? (
+          <Ban className="h-4 w-4" aria-hidden="true" />
+        ) : (
+          <Trash2 className="h-4 w-4" aria-hidden="true" />
+        )}
+        {showLabels && label}
       </button>
       <dialog
         ref={dialogRef}
@@ -332,11 +344,17 @@ function DeleteAssignmentDialog({
           <input type="hidden" name="courseId" value={courseId} />
           <input type="hidden" name="assignmentId" value={assignment.id} />
 
-          <h3 className="text-lg font-medium text-black">ลบการบ้านนี้?</h3>
+          <input
+            type="hidden"
+            name="intent"
+            value={cancel ? "cancel" : "delete"}
+          />
+          <h3 className="text-lg font-medium text-black">{label}นี้?</h3>
           <p className="mt-2 text-sm text-black/60">{assignment.title}</p>
           <p className="mt-2 text-xs text-black/45">
-            ถ้าการบ้านผูกกับคะแนนที่เผยแพร่แล้ว หรือมีคะแนนที่ถูกกรอกแล้ว
-            ระบบจะไม่อนุญาตให้ลบเพื่อป้องกันข้อมูลหาย
+            {cancel ? "นักเรียนไม่ต้องส่งงานนี้อีก" : "งานจะหายจากรายการปกติ"}{" "}
+            ระบบเก็บประวัติและงานส่งเดิมไว้
+            แต่ไม่อนุญาตให้ยกเลิกหรือลบหากกรอกหรือเผยแพร่คะแนนแล้ว
           </p>
 
           {state.error && (
@@ -352,14 +370,14 @@ function DeleteAssignmentDialog({
               onClick={() => dialogRef.current?.close()}
               disabled={isPending}
             >
-              ยกเลิก
+              กลับ
             </button>
             <button
               type="submit"
               className="rounded-full bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700 disabled:opacity-50"
               disabled={isPending}
             >
-              {isPending ? "กำลังลบ…" : "ลบการบ้าน"}
+              {isPending ? "กำลังบันทึก…" : label}
             </button>
           </div>
         </form>
@@ -376,6 +394,10 @@ function dateTimeInputValue(value: Date): string {
 
 function translateMutationError(code: string): string {
   switch (code) {
+    case "course_archived":
+      return "รายวิชานี้สิ้นสุดแล้ว";
+    case "assignment_cancelled":
+      return "งานนี้ถูกยกเลิกแล้ว";
     case "linked_scoreitem_published":
       return "รายการคะแนนของการบ้านนี้เผยแพร่แล้ว จึงแก้/ลบส่วนคะแนนไม่ได้";
     case "assignment_has_scored_entries":

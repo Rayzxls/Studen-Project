@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { requireRole } from "@/lib/auth/guards";
 import {
   createScoreItem,
+  updateScoreItem,
   deleteScoreItem,
   publishScoreItem,
 } from "@/lib/scoring/score-item";
@@ -42,11 +43,11 @@ export async function createScoreItemAction(
 
   if (!courseId) return { error: "missing_course_id" };
 
-  const fullScore = Number.parseInt(fullScoreRaw, 10);
+  const fullScore = Number(fullScoreRaw);
   const position = Number.parseInt(positionRaw, 10) || 0;
 
   const fieldErrors: Record<string, string> = {};
-  if (Number.isNaN(fullScore) || fullScore <= 0) {
+  if (!Number.isInteger(fullScore) || fullScore <= 0) {
     fieldErrors.fullScore = "ระบุคะแนนเต็มเป็นจำนวนเต็มบวก";
   }
   if (Object.keys(fieldErrors).length > 0) return { fieldErrors };
@@ -67,6 +68,54 @@ export async function createScoreItemAction(
   }
 
   revalidatePath(`/teacher/courses/${courseId}/scores`);
+  return { ok: true };
+}
+
+export async function updateScoreItemAction(
+  _prev: CreateScoreItemState,
+  formData: FormData
+): Promise<CreateScoreItemState> {
+  const session = await requireRole(["TEACHER"]);
+  const courseId = String(formData.get("courseId") ?? "");
+  const id = String(formData.get("scoreItemId") ?? "");
+  if (!courseId || !id) return { error: "ไม่พบรายการคะแนน" };
+  const meta = await getRequestMeta();
+  try {
+    await updateScoreItem(
+      id,
+      {
+        name: String(formData.get("name") ?? ""),
+        fullScore: Number(formData.get("fullScore")),
+      },
+      {
+        actorUserId: session.user.id,
+        courseId,
+        reason: String(formData.get("reason") ?? ""),
+        expected: {
+          name: String(formData.get("originalName") ?? ""),
+          fullScore: Number(formData.get("originalFullScore")),
+        },
+        ipAddress: meta.ipAddress ?? undefined,
+        userAgent: meta.userAgent ?? undefined,
+      }
+    );
+  } catch (error) {
+    if (error instanceof ValidationError) return { fieldErrors: error.errors };
+    if (error instanceof HttpError) {
+      const messages: Record<string, string> = {
+        course_archived: "รายวิชานี้สิ้นสุดแล้ว",
+        quiz_score_item_managed_by_quiz: "ให้แก้ไขคะแนนผ่านแบบทดสอบ",
+        inactive_assignment: "งานนี้ยกเลิกหรือลบแล้ว",
+        stale_score_item: "ข้อมูลเปลี่ยนไปแล้ว กรุณาโหลดหน้าใหม่ก่อนแก้ไข",
+      };
+      return {
+        error: messages[error.code] ?? "ไม่พบรายการคะแนนหรือไม่มีสิทธิ์แก้ไข",
+      };
+    }
+    throw error;
+  }
+  revalidatePath(`/teacher/courses/${courseId}`, "layout");
+  revalidatePath(`/student/courses/${courseId}`, "layout");
   return { ok: true };
 }
 

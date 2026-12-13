@@ -38,7 +38,11 @@ describe("scheduled publishing visibility", () => {
   describe("query clauses", () => {
     it("hides unpublished content from a class", () => {
       expect(publishedWhere("STUDENT", NOW)).toEqual([
-        { OR: [{ publishAt: null }, { publishAt: { lte: NOW } }] },
+        {
+          draftedAt: null,
+          deletedAt: null,
+          OR: [{ publishAt: null }, { publishAt: { lte: NOW } }],
+        },
       ]);
     });
 

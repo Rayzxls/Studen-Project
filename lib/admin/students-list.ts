@@ -1,11 +1,10 @@
 import { db } from "@/lib/db/client";
-import {
-  deriveLegacyAccountStatus,
-  type AccountStatus,
-} from "@/lib/account/status";
+import type { AccountStatus } from "@/lib/account/status";
+import { directoryWhere } from "./user-directory";
 
 export interface StudentListParams {
   search?: string;
+  status?: AccountStatus;
   page?: number;
   pageSize?: number;
 }
@@ -18,6 +17,7 @@ export interface StudentListItem {
   createdAt: Date;
   hasAvatar: boolean;
   enrolledCount: number;
+  identifier: string;
 }
 
 export interface StudentListResult {
@@ -42,23 +42,14 @@ export async function listStudents(
   const search = params.search?.trim() ?? "";
 
   const where = {
-    user: { deletedAt: null },
-    anonymized: false,
-    ...(search
-      ? {
-          OR: [
-            { firstName: { contains: search, mode: "insensitive" as const } },
-            { lastName: { contains: search, mode: "insensitive" as const } },
-          ],
-        }
-      : {}),
+    user: directoryWhere({ search, status: params.status, role: "STUDENT" }),
   };
 
   const [total, students] = await Promise.all([
     db.student.count({ where }),
     db.student.findMany({
       where,
-      orderBy: [{ firstName: "asc" }, { lastName: "asc" }],
+      orderBy: [{ firstName: "asc" }, { lastName: "asc" }, { userId: "asc" }],
       skip,
       take: pageSize,
       select: {
@@ -67,7 +58,13 @@ export async function listStudents(
         lastName: true,
         anonymized: true,
         user: {
-          select: { isActive: true, createdAt: true, profileImageId: true },
+          select: {
+            accountStatus: true,
+            email: true,
+            identifier: true,
+            createdAt: true,
+            profileImageId: true,
+          },
         },
         _count: { select: { enrollments: true } },
       },
@@ -79,13 +76,10 @@ export async function listStudents(
       userId: s.userId,
       firstName: s.firstName,
       lastName: s.lastName,
-      accountStatus: deriveLegacyAccountStatus({
-        isActive: s.user.isActive,
-        deletedAt: null,
-        studentAnonymized: s.anonymized,
-      }),
+      accountStatus: s.user.accountStatus,
       createdAt: s.user.createdAt,
       hasAvatar: s.user.profileImageId !== null,
+      identifier: s.user.email ?? s.user.identifier,
       enrolledCount: s._count.enrollments,
     })),
     total,

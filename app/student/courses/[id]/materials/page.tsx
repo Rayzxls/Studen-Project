@@ -1,3 +1,4 @@
+import { publishedWhere } from "@/lib/publishing/visibility";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { BookOpen, Link as LinkIcon } from "lucide-react";
@@ -40,11 +41,12 @@ export default async function StudentMaterialsListPage({ params }: PageProps) {
   if (!course) notFound();
 
   const materials = await db.material.findMany({
-    where: { courseOfferingId: id, deletedAt: null },
+    where: { courseOfferingId: id, AND: publishedWhere("STUDENT") },
     select: {
       id: true,
       title: true,
       postedAt: true,
+      editedAt: true,
       linkUrls: true,
       fileAttachmentIds: true,
     },
@@ -101,7 +103,8 @@ export default async function StudentMaterialsListPage({ params }: PageProps) {
                       </p>
                       <p className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-black/50">
                         <span>
-                          โพสต์เมื่อ {formatThaiDateShort(m.postedAt)}
+                          โพสต์เมื่อ {formatThaiDateShort(m.postedAt)}{" "}
+                          {m.editedAt && " · แก้ไขแล้ว"}
                         </span>
                         {linkCount > 0 && (
                           <span className="inline-flex items-center gap-0.5">

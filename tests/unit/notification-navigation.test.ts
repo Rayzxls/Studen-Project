@@ -164,6 +164,24 @@ describe("resolveNotificationHref — STUDENT recipient", () => {
     ).toBe(`/student/courses/${COURSE_ID}/materials/material-5`);
   });
 
+  it("opens the exact private submission for the teacher", () => {
+    expect(
+      resolveNotificationHref({
+        kind: "COMMENT_REPLIED",
+        role: "TEACHER",
+        courseOfferingId: COURSE_ID,
+        sourceEntityId: "comment-1",
+        payload: {
+          entityKind: "SUBMISSION",
+          entityOwnerId: "assignment-9",
+          submissionId: "submission-7",
+          lessonId: "lesson-4",
+        },
+      })
+    ).toBe(
+      `/teacher/courses/${COURSE_ID}/assignments/assignment-9?filter=all&sid=submission-7`
+    );
+  });
   it("COMMENT_REPLIED on SUBMISSION lands on the parent assignment (entityOwnerId = Assignment.id)", () => {
     expect(
       resolveNotificationHref({

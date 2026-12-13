@@ -143,7 +143,7 @@ export default async function AssignmentReviewWorkspacePage({
         },
       }),
       db.assignment.findUnique({
-        where: { id: assignmentId },
+        where: { id: assignmentId, cancelledAt: null, deletedAt: null },
         select: {
           id: true,
           title: true,
@@ -219,7 +219,7 @@ export default async function AssignmentReviewWorkspacePage({
       hasSubmitted && submission ? submission.status : "NOT_SUBMITTED";
     return {
       enrollmentId: enr.id,
-      submissionId: hasSubmitted && submission ? submission.id : null,
+      submissionId: submission?.id ?? null,
       name: `${enr.student.firstName} ${enr.student.lastName}`,
       studentUserId: enr.student.userId,
       hasAvatar: enr.student.user.profileImageId !== null,
@@ -265,6 +265,9 @@ export default async function AssignmentReviewWorkspacePage({
   // current filtered queue.
   const activeRow =
     (sid ? rows.find((r) => r.submissionId === sid) : undefined) ??
+    filteredRows.find(
+      (r) => r.submittedAt !== null && r.submissionId !== null
+    ) ??
     filteredRows.find((r) => r.submissionId !== null) ??
     null;
 
@@ -592,7 +595,11 @@ export default async function AssignmentReviewWorkspacePage({
                 </div>
 
                 {/* Submission Conversation — secondary, collapsible */}
-                <details className="card p-0">
+                <details
+                  key={activeDetail.id}
+                  open={!!sid || !activeRow.submittedAt}
+                  className="card p-0"
+                >
                   <summary className="flex cursor-pointer items-center gap-2 px-5 py-3 text-sm font-medium text-black/70">
                     <MessageSquare
                       className="h-4 w-4 text-black/40"
@@ -608,7 +615,7 @@ export default async function AssignmentReviewWorkspacePage({
                       scope="PRIVATE"
                       session={session}
                       title="ความคิดเห็นส่วนตัว"
-                      emptyText="ยังไม่มีข้อความ — ส่งคืนงานพร้อมคำแนะนำเพื่อเริ่มบทสนทนา"
+                      emptyText="ยังไม่มีข้อความส่วนตัว เขียนถึงนักเรียนคนนี้ได้เลย"
                       revalidatePath={buildHref(filter, activeDetail.id)}
                     />
                   </div>
@@ -619,7 +626,7 @@ export default async function AssignmentReviewWorkspacePage({
 
           {/* RIGHT — review panel */}
           <aside className="lg:sticky lg:top-24">
-            {activeRow && activeDetail ? (
+            {activeRow && activeDetail && activeRow.submittedAt ? (
               <div className="card p-5">
                 <div className="flex items-center gap-2">
                   <FileText
@@ -650,7 +657,9 @@ export default async function AssignmentReviewWorkspacePage({
               </div>
             ) : (
               <div className="card p-5 text-center text-xs text-black/40">
-                เลือกงานเพื่อเริ่มตรวจ
+                {activeRow && !activeRow.submittedAt
+                  ? "นักเรียนยังไม่ส่งงาน จึงยังตรวจงานไม่ได้"
+                  : "เลือกงานเพื่อเริ่มตรวจ"}
               </div>
             )}
           </aside>

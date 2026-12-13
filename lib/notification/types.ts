@@ -89,6 +89,7 @@ export interface CommentRepliedPayload extends BasePayload {
    * assignment detail rather than the bare submissions list.
    */
   entityOwnerId: string;
+  submissionId?: string;
   entityTitle: string | null;
   commenterName: string;
   commentExcerpt: string;

@@ -8,6 +8,17 @@ import {
 import { CreateCourseSchema } from "@/lib/validation/course";
 
 describe("CreateCourseSchema", () => {
+  it("keeps line breaks, trims descriptions and enforces the limit", () => {
+    const parse = (description: string) =>
+      CreateCourseSchema.parse({ name: "  ภาษาไทย  ", description });
+    expect(parse("  อ่าน\nเขียน  ")).toEqual({
+      name: "ภาษาไทย",
+      description: "อ่าน\nเขียน",
+    });
+    expect(parse("   ").description).toBe("");
+    expect(parse("ก".repeat(2000)).description).toHaveLength(2000);
+    expect(() => parse("ก".repeat(2001))).toThrow();
+  });
   it("allows a teacher to create a course with only a name", () => {
     const parsed = CreateCourseSchema.parse({ name: "English Conversation" });
 

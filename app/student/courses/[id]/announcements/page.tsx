@@ -1,3 +1,4 @@
+import { publishedWhere } from "@/lib/publishing/visibility";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Megaphone, Link as LinkIcon } from "lucide-react";
@@ -41,12 +42,13 @@ export default async function StudentAnnouncementsListPage({
   if (!course) notFound();
 
   const announcements = await db.announcement.findMany({
-    where: { courseOfferingId: id, deletedAt: null },
+    where: { courseOfferingId: id, AND: publishedWhere("STUDENT") },
     select: {
       id: true,
       title: true,
       body: true,
       postedAt: true,
+      editedAt: true,
       linkUrls: true,
     },
     orderBy: [{ postedAt: "desc" }, { id: "desc" }],
@@ -100,7 +102,8 @@ export default async function StudentAnnouncementsListPage({
                       </p>
                       <p className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-black/50">
                         <span>
-                          โพสต์เมื่อ {formatThaiDateShort(a.postedAt)}
+                          โพสต์เมื่อ {formatThaiDateShort(a.postedAt)}{" "}
+                          {a.editedAt && " · แก้ไขแล้ว"}
                         </span>
                         {linkCount > 0 && (
                           <span className="inline-flex items-center gap-0.5">

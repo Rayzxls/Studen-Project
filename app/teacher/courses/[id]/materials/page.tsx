@@ -45,6 +45,8 @@ export default async function TeacherMaterialsListPage({ params }: PageProps) {
       id: true,
       title: true,
       postedAt: true,
+      editedAt: true,
+      draftedAt: true,
       linkUrls: true,
       fileAttachmentIds: true,
     },
@@ -108,7 +110,9 @@ export default async function TeacherMaterialsListPage({ params }: PageProps) {
                       </p>
                       <p className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-black/50">
                         <span>
-                          โพสต์เมื่อ {formatThaiDateShort(m.postedAt)}
+                          {m.draftedAt && "ฉบับร่าง · "}โพสต์เมื่อ{" "}
+                          {formatThaiDateShort(m.postedAt)}{" "}
+                          {m.editedAt && " · แก้ไขแล้ว"}
                         </span>
                         {linkCount > 0 && (
                           <span className="inline-flex items-center gap-0.5">

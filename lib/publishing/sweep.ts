@@ -82,6 +82,8 @@ export async function notifyPublishedNow(
 
 /** Rows due to publish and not yet notified. Ordered so the oldest goes first. */
 const dueWhere = (now: Date) => ({
+  draftedAt: null,
+  deletedAt: null,
   publishAt: { not: null, lte: now },
   notifiedAt: null,
 });
@@ -129,7 +131,7 @@ type AssignmentNotifyRow = Prisma.AssignmentGetPayload<{
 
 async function sweepAnnouncements(now: Date): Promise<number> {
   const rows = await db.announcement.findMany({
-    where: { ...dueWhere(now), deletedAt: null },
+    where: dueWhere(now),
     orderBy: { publishAt: "asc" },
     take: BATCH,
     select: announcementNotifySelect,
@@ -173,7 +175,7 @@ async function fanOutAnnouncement(row: AnnouncementNotifyRow): Promise<void> {
 
 async function sweepMaterials(now: Date): Promise<number> {
   const rows = await db.material.findMany({
-    where: { ...dueWhere(now), deletedAt: null },
+    where: dueWhere(now),
     orderBy: { publishAt: "asc" },
     take: BATCH,
     select: materialNotifySelect,
@@ -216,7 +218,7 @@ async function fanOutMaterial(row: MaterialNotifyRow): Promise<void> {
 
 async function sweepAssignments(now: Date): Promise<number> {
   const rows = await db.assignment.findMany({
-    where: dueWhere(now),
+    where: { ...dueWhere(now), cancelledAt: null },
     orderBy: { publishAt: "asc" },
     take: BATCH,
     select: assignmentNotifySelect,
@@ -268,13 +270,16 @@ async function claim(
   id: string,
   now: Date
 ): Promise<boolean> {
-  const where = { id, notifiedAt: null };
+  const where = { id, ...dueWhere(now) };
   const data = { notifiedAt: now };
   const { count } =
     model === "announcement"
       ? await db.announcement.updateMany({ where, data })
       : model === "material"
         ? await db.material.updateMany({ where, data })
-        : await db.assignment.updateMany({ where, data });
+        : await db.assignment.updateMany({
+            where: { ...where, cancelledAt: null },
+            data,
+          });
   return count === 1;
 }

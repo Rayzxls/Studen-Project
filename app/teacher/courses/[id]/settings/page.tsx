@@ -10,6 +10,7 @@ import { ArchiveCourseDialog } from "@/components/course/archive-course-dialog";
 import { TimetableEditor } from "@/components/attendance/timetable-editor";
 import { GradeThresholdsCard } from "@/components/scoring/grade-thresholds-card";
 import { teacherCourseTabs } from "../_tabs";
+import { CourseDetailsForm } from "../../course-details-form";
 import { courseLearnerGroup, courseVisualKey } from "@/lib/course/display";
 
 // Auth-gated DB-fetching page — skip static prerender.
@@ -66,6 +67,24 @@ export default async function CourseSettingsPage({ params }: PageProps) {
       tabs={teacherCourseTabs(id)}
     >
       <div className="space-y-4">
+        <details className="card p-5">
+          <summary className="cursor-pointer font-medium text-ink">
+            แก้ไขข้อมูลรายวิชา
+          </summary>
+          <div className="mx-auto mt-4 max-w-3xl">
+            <CourseDetailsForm
+              course={{
+                id: course.id,
+                name: course.name,
+                description: course.description,
+                subjectCode: course.subjectCode,
+                learnerGroupLabel: course.learnerGroupLabel,
+                academicPeriodLabel: course.academicPeriodLabel,
+                creditHours: course.creditHours,
+              }}
+            />
+          </div>
+        </details>
         <ClassCodeCard
           classCode={course.classCode}
           courseName={course.name}

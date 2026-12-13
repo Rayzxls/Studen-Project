@@ -144,6 +144,9 @@ export function resolveNotificationHref(
         const entityKind = payloadString(args.payload, "entityKind");
         const entityOwnerId = payloadString(args.payload, "entityOwnerId");
         if (!entityOwnerId) return `/teacher/courses/${courseOfferingId}`;
+        const submissionId = payloadString(args.payload, "submissionId");
+        if (entityKind === "SUBMISSION" && submissionId)
+          return `/teacher/courses/${courseOfferingId}/assignments/${entityOwnerId}?filter=all&sid=${encodeURIComponent(submissionId)}`;
         switch (entityKind) {
           case "ASSIGNMENT":
           case "SUBMISSION":
@@ -239,9 +242,10 @@ export function resolveNotificationHref(
       const entityKind = payloadString(args.payload, "entityKind");
       const entityOwnerId = payloadString(args.payload, "entityOwnerId");
       if (!entityOwnerId) return `/student/courses/${courseOfferingId}`;
+      if (entityKind === "SUBMISSION")
+        return `/student/courses/${courseOfferingId}/assignments/${entityOwnerId}`;
       switch (entityKind) {
         case "ASSIGNMENT":
-        case "SUBMISSION":
           return lessonContentHref({
             role: "STUDENT",
             courseOfferingId,

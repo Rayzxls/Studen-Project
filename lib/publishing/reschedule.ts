@@ -4,178 +4,116 @@ import type { ScheduledContentKind } from "@/lib/publishing/schedule";
 import { notifyPublishedNow } from "@/lib/publishing/sweep";
 import { canReschedule } from "@/lib/publishing/visibility";
 
-/**
- * Moving a post that has not gone live yet (ADR-0046).
- *
- * The composer is the only place a publish time can be set, so a teacher who
- * picked the wrong hour had to delete the post and write it again. This module
- * lets them move it instead — but only while the class has not seen it.
- *
- * A live post is deliberately out of reach. Pushing `publishAt` back into the
- * future would take content away from students who already have it, which is
- * the unpublish this system does not have, and it would be silent besides:
- * `notifiedAt` is already stamped, so the sweep would never announce the
- * second arrival. The window therefore closes the moment the post is visible.
- *
- * Nothing here is audited, and that is the same tiering the rest of this
- * lifecycle uses: the content is pre-publish, so no student record moves.
- * Editing an unpublished announcement is Verbose today for the same reason.
- */
+import { recordContent } from "./history";
 
 export interface RescheduleCtx {
   actorUserId: string;
+  courseId?: string;
+  // Protect a teacher from applying an action to a newer schedule in another tab.
+  expectedTime?: string;
 }
 
-interface ScheduleTarget {
-  courseOfferingId: string;
-  teacherId: string;
-  publishAt: Date | null;
-  notifiedAt: Date | null;
-}
-
-/**
- * Moves a scheduled post to another future time.
- *
- * A time that is not in the future is refused rather than quietly treated as
- * now, because "publish now" is a separate decision with a separate button and
- * a notification attached to it.
- */
 export async function reschedulePublishAt(
   kind: ScheduledContentKind,
   id: string,
   publishAt: Date,
   ctx: RescheduleCtx,
-  now: Date = new Date()
-): Promise<{ courseOfferingId: string }> {
-  const target = await assertMovable(kind, id, ctx, now);
-
-  if (Number.isNaN(publishAt.getTime())) {
+  now = new Date()
+) {
+  if (Number.isNaN(publishAt.getTime()))
     throw new ValidationError({ publishAt: "invalid_publish_at" });
-  }
-  if (publishAt.getTime() <= now.getTime()) {
+  if (publishAt <= now)
     throw new ValidationError({ publishAt: "publish_at_must_be_future" });
-  }
-
-  await commit(kind, id, publishAt, now);
-  return { courseOfferingId: target.courseOfferingId };
+  return changeSchedule(kind, id, ctx, now, publishAt);
+}
+export async function withdrawSchedule(
+  kind: ScheduledContentKind,
+  id: string,
+  ctx: RescheduleCtx,
+  now = new Date()
+) {
+  return changeSchedule(kind, id, ctx, now, null);
 }
 
-/**
- * Publishes a scheduled post immediately and tells the class straight away.
- *
- * Visibility comes from the timestamp alone, so the write is what makes the
- * post live; the fan-out that follows only saves the class from waiting for
- * the next sweep. If it fails, the row stays unclaimed and the sweep picks it
- * up — a late nudge, never hidden coursework.
- */
 export async function publishScheduledNow(
   kind: ScheduledContentKind,
   id: string,
   ctx: RescheduleCtx,
-  now: Date = new Date()
-): Promise<{ courseOfferingId: string }> {
-  const target = await assertMovable(kind, id, ctx, now);
-
-  await commit(kind, id, now, now);
+  now = new Date()
+) {
+  const result = await changeSchedule(kind, id, ctx, now, now);
   await notifyPublishedNow(kind, id, now);
-  return { courseOfferingId: target.courseOfferingId };
+  return result;
 }
 
-/** Ownership and window checks, before any write. */
-async function assertMovable(
+async function changeSchedule(
   kind: ScheduledContentKind,
   id: string,
   ctx: RescheduleCtx,
-  now: Date
-): Promise<ScheduleTarget> {
-  const target = await loadTarget(kind, id);
-  if (!target) throw new NotFound("scheduled_content_not_found");
-  if (target.teacherId !== ctx.actorUserId) {
-    throw new Forbidden("not_course_owner");
-  }
-  if (!canReschedule(target, now)) {
-    throw new Conflict("already_published");
-  }
-  return target;
-}
-
-async function loadTarget(
-  kind: ScheduledContentKind,
-  id: string
-): Promise<ScheduleTarget | null> {
-  if (kind === "ANNOUNCEMENT") {
-    const row = await db.announcement.findFirst({
-      where: { id, deletedAt: null },
-      select: {
-        courseOfferingId: true,
-        publishAt: true,
-        notifiedAt: true,
-        course: { select: { teacherId: true } },
-      },
-    });
-    return row ? flatten(row) : null;
-  }
-
-  if (kind === "MATERIAL") {
-    const row = await db.material.findFirst({
-      where: { id, deletedAt: null },
-      select: {
-        courseOfferingId: true,
-        publishAt: true,
-        notifiedAt: true,
-        course: { select: { teacherId: true } },
-      },
-    });
-    return row ? flatten(row) : null;
-  }
-
-  const row = await db.assignment.findUnique({
-    where: { id },
-    select: {
-      courseOfferingId: true,
-      publishAt: true,
-      notifiedAt: true,
-      course: { select: { teacherId: true } },
-    },
+  now: Date,
+  next: Date | null
+) {
+  return db.$transaction(async (tx) => {
+    const include = {
+      course: { select: { teacherId: true, archivedAt: true } },
+    };
+    const filter = { id, deletedAt: null };
+    const current =
+      kind === "ANNOUNCEMENT"
+        ? await tx.announcement.findFirst({ where: filter, include })
+        : kind === "MATERIAL"
+          ? await tx.material.findFirst({ where: filter, include })
+          : await tx.assignment.findFirst({
+              where: { ...filter, cancelledAt: null },
+              include,
+            });
+    if (!current) throw new NotFound("scheduled_content_not_found");
+    if (
+      current.course.teacherId !== ctx.actorUserId ||
+      (ctx.courseId && current.courseOfferingId !== ctx.courseId)
+    )
+      throw new Forbidden("not_course_owner");
+    if (current.course.archivedAt) throw new Conflict("course_archived");
+    const draft = !!current.draftedAt;
+    if (draft ? !next || current.notifiedAt : !canReschedule(current, now))
+      throw new Conflict("already_published");
+    const token = (current.draftedAt ?? current.publishAt)?.toISOString();
+    if (ctx.expectedTime && ctx.expectedTime !== token)
+      throw new Conflict("stale_schedule");
+    const where = {
+      ...filter,
+      notifiedAt: null,
+      publishAt: current.publishAt,
+      draftedAt: current.draftedAt,
+      course: { teacherId: ctx.actorUserId, archivedAt: null },
+    };
+    const data = { publishAt: next, draftedAt: next ? null : now };
+    const result =
+      kind === "ANNOUNCEMENT"
+        ? await tx.announcement.updateMany({ where, data })
+        : kind === "MATERIAL"
+          ? await tx.material.updateMany({ where, data })
+          : await tx.assignment.updateMany({
+              where: { ...where, cancelledAt: null },
+              data,
+            });
+    if (result.count !== 1) throw new Conflict("stale_schedule");
+    await recordContent(
+      tx,
+      ctx.actorUserId,
+      !next
+        ? "CONTENT_DRAFTED"
+        : next.getTime() === now.getTime()
+          ? "CONTENT_PUBLISHED"
+          : "CONTENT_RESCHEDULED",
+      kind === "ANNOUNCEMENT"
+        ? "Announcement"
+        : kind === "MATERIAL"
+          ? "Material"
+          : "Assignment",
+      { ...current, ...data },
+      current
+    );
+    return { courseOfferingId: current.courseOfferingId };
   });
-  return row ? flatten(row) : null;
-}
-
-function flatten(row: {
-  courseOfferingId: string;
-  publishAt: Date | null;
-  notifiedAt: Date | null;
-  course: { teacherId: string };
-}): ScheduleTarget {
-  return {
-    courseOfferingId: row.courseOfferingId,
-    publishAt: row.publishAt,
-    notifiedAt: row.notifiedAt,
-    teacherId: row.course.teacherId,
-  };
-}
-
-/**
- * Writes the new time, re-stating the window in the filter.
- *
- * The check above can go stale between the read and the write — the post's
- * moment can arrive in that gap, or a sweep can claim it — so the conditions
- * are repeated here where they are atomic, in the same spirit as the sweep's
- * own claim. Zero rows updated means the post went live first.
- */
-async function commit(
-  kind: ScheduledContentKind,
-  id: string,
-  publishAt: Date,
-  now: Date
-): Promise<void> {
-  const where = { id, notifiedAt: null, publishAt: { gt: now } };
-  const data = { publishAt };
-  const { count } =
-    kind === "ANNOUNCEMENT"
-      ? await db.announcement.updateMany({ where, data })
-      : kind === "MATERIAL"
-        ? await db.material.updateMany({ where, data })
-        : await db.assignment.updateMany({ where, data });
-  if (count !== 1) throw new Conflict("already_published");
 }

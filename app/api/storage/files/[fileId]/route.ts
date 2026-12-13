@@ -90,10 +90,11 @@ async function assertCanReadFile(
   }
   if (ownerType === "ASSIGNMENT") {
     const row = await db.assignment.findUnique({
-      where: { id: ownerId },
+      where: { id: ownerId, cancelledAt: null, deletedAt: null },
       select: {
         courseOfferingId: true,
         publishAt: true,
+        draftedAt: true,
         course: { select: { teacherId: true } },
       },
     });
@@ -113,10 +114,11 @@ async function assertCanReadFile(
   }
   if (ownerType === "MATERIAL") {
     const row = await db.material.findUnique({
-      where: { id: ownerId },
+      where: { id: ownerId, deletedAt: null },
       select: {
         courseOfferingId: true,
         publishAt: true,
+        draftedAt: true,
         course: { select: { teacherId: true } },
       },
     });
@@ -136,10 +138,11 @@ async function assertCanReadFile(
   }
   if (ownerType === "ANNOUNCEMENT") {
     const row = await db.announcement.findUnique({
-      where: { id: ownerId },
+      where: { id: ownerId, deletedAt: null },
       select: {
         courseOfferingId: true,
         publishAt: true,
+        draftedAt: true,
         course: { select: { teacherId: true } },
       },
     });

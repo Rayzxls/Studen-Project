@@ -14,6 +14,7 @@ export async function getCourseOfferingForTeacher(
     select: {
       id: true,
       name: true,
+      description: true,
       subjectCode: true,
       learnerGroupLabel: true,
       academicPeriodLabel: true,
@@ -74,6 +75,7 @@ export async function getCourseOfferingForStudent(
     select: {
       id: true,
       name: true,
+      description: true,
       subjectCode: true,
       learnerGroupLabel: true,
       academicPeriodLabel: true,

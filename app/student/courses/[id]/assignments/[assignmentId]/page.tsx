@@ -1,3 +1,4 @@
+import { studentAssignment } from "@/lib/publishing/visibility";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import {
@@ -58,7 +59,7 @@ const statusCopy: Record<
   RETURNED: {
     label: "ครูส่งคืนให้แก้",
     tone: "badge badge-danger",
-    note: "ครูส่งคืนพร้อมคำแนะนำ (ดูในแจ้งเตือน) — แก้ไขแล้วส่งใหม่ได้เลย",
+    note: "ดูคำแนะนำในความคิดเห็นส่วนตัว — แก้ไขแล้วส่งใหม่ได้เลย",
   },
   GRADED: {
     label: "ตรวจแล้ว",
@@ -90,7 +91,7 @@ export default async function StudentAssignmentDetailPage({
   if (!enrollment || enrollment.removedAt !== null) notFound();
 
   const assignment = await db.assignment.findUnique({
-    where: { id: assignmentId },
+    where: { id: assignmentId, ...studentAssignment() },
     select: {
       id: true,
       courseOfferingId: true,
@@ -219,6 +220,18 @@ export default async function StudentAssignmentDetailPage({
     (currentStatus === "SUBMITTED" || currentStatus === "LATE_SUBMITTED") &&
     !assignment.submissionClosed;
 
+  const privateThread = submission ? (
+    <CommentsThread
+      ownerType="SUBMISSION"
+      ownerId={submission.id}
+      courseOfferingId={courseId}
+      scope="PRIVATE"
+      session={session}
+      title="ความคิดเห็นส่วนตัว"
+      emptyText="ยังไม่มีข้อความส่วนตัว ถามครูเกี่ยวกับงานนี้ได้ที่นี่"
+      revalidatePath={`/student/courses/${courseId}/assignments/${assignmentId}`}
+    />
+  ) : null;
   return (
     <>
       <div className="lg:hidden">
@@ -326,6 +339,7 @@ export default async function StudentAssignmentDetailPage({
                 </div>
               )}
 
+            <div className="mt-4">{privateThread}</div>
             <section id="class-comments" className="mt-4 scroll-mt-20">
               <CommentsThread
                 ownerType="ASSIGNMENT"
@@ -493,6 +507,8 @@ export default async function StudentAssignmentDetailPage({
                   )}
               </div>
             </section>
+
+            {privateThread}
 
             <CommentsThread
               ownerType="ASSIGNMENT"

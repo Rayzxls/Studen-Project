@@ -9,8 +9,15 @@ export type JoinInput = z.infer<typeof JoinSchema>;
  * Create CourseOffering — workspace model (ADR-0012)
  * Teacher writes everything themselves.
  */
+export const COURSE_DESCRIPTION_MAX = 2000;
+
 export const CreateCourseSchema = z.object({
   name: z.string().trim().min(1, "กรุณาตั้งชื่อวิชา").max(200, "ชื่อยาวเกินไป"),
+  description: z
+    .string()
+    .trim()
+    .max(COURSE_DESCRIPTION_MAX, "คำอธิบายรายวิชายาวเกินไป")
+    .optional(),
   subjectCode: z
     .string()
     .trim()

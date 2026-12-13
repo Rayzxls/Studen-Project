@@ -64,7 +64,13 @@ export async function getScoreboardForTeacher(
   }
 
   const items = await db.scoreItem.findMany({
-    where: { courseOfferingId },
+    where: {
+      courseOfferingId,
+      OR: [
+        { assignment: null },
+        { assignment: { cancelledAt: null, deletedAt: null } },
+      ],
+    },
     select: {
       id: true,
       name: true,
@@ -163,7 +169,13 @@ export async function getScoreItemGridForTeacher(
   actorUserId: string
 ): Promise<ScoreItemGrid | null> {
   const item = await db.scoreItem.findUnique({
-    where: { id: scoreItemId },
+    where: {
+      id: scoreItemId,
+      OR: [
+        { assignment: null },
+        { assignment: { cancelledAt: null, deletedAt: null } },
+      ],
+    },
     select: {
       id: true,
       courseOfferingId: true,
@@ -391,7 +403,13 @@ export async function getOwnScoresForStudent(
   // For the publish progress hint we need ALL items, but we only RETURN
   // published items in the result list.
   const allItems = await db.scoreItem.findMany({
-    where: { courseOfferingId },
+    where: {
+      courseOfferingId,
+      OR: [
+        { assignment: null },
+        { assignment: { cancelledAt: null, deletedAt: null } },
+      ],
+    },
     select: {
       id: true,
       name: true,

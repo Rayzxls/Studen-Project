@@ -1,26 +1,28 @@
 import Link from "next/link";
-import { Mail, Search, UserPlus } from "lucide-react";
+import { Mail, UserPlus } from "lucide-react";
 import { listTeachers } from "@/lib/admin/teachers-list";
 import { identityFoundationMutationsEnabled } from "@/lib/identity/feature-flags";
 import { PaginationLinks } from "@/components/pagination";
 import { UserAvatar } from "@/components/profile/user-avatar";
 import { AccountStatusBadge } from "@/components/admin/account-status-badge";
 
+import { UserFilters } from "@/components/admin/user-filters";
+import {
+  directoryParams,
+  type DirectoryParams,
+} from "@/lib/admin/user-directory";
+import { requireRole } from "@/lib/auth/guards";
 interface PageProps {
-  searchParams: Promise<{
-    search?: string;
-    page?: string;
-  }>;
+  searchParams: Promise<DirectoryParams>;
 }
 
 export const dynamic = "force-dynamic";
 
 export default async function AdminTeachersPage({ searchParams }: PageProps) {
-  const sp = await searchParams;
-  const search = sp.search ?? "";
-  const page = Math.max(1, parseInt(sp.page ?? "1", 10) || 1);
-  const result = await listTeachers({ search, page });
-
+  await requireRole(["ADMIN"]);
+  const params = directoryParams(await searchParams, "TEACHER");
+  const { search, status } = params;
+  const result = await listTeachers(params);
   const dateFmt = new Intl.DateTimeFormat("th-TH", {
     year: "numeric",
     month: "short",
@@ -44,37 +46,15 @@ export default async function AdminTeachersPage({ searchParams }: PageProps) {
         )}
       </div>
 
-      {/* Search */}
-      <form method="get" className="card p-4">
-        <div className="flex gap-2">
-          <div className="relative flex-1">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-            <input
-              type="text"
-              name="search"
-              defaultValue={search}
-              placeholder="ค้นหาชื่อ-นามสกุล หรืออีเมล..."
-              className="input pl-9"
-            />
-          </div>
-          <button type="submit" className="btn-secondary">
-            ค้นหา
-          </button>
-          {search && (
-            <Link href="/admin/teachers" className="btn-ghost btn-sm">
-              ล้าง
-            </Link>
-          )}
-        </div>
-      </form>
+      <UserFilters basePath="/admin/teachers" params={params} />
 
       {/* Table */}
       {result.items.length === 0 ? (
         <div className="card-flat p-10 text-center">
           <p className="text-sm text-ink-soft">
-            {search ? "ไม่พบครูที่ค้นหา" : "ยังไม่มีครูในระบบ"}
+            {search || status ? "ไม่พบครูที่ค้นหา" : "ยังไม่มีครูในระบบ"}
           </p>
-          {!search && identityFoundationMutationsEnabled() && (
+          {!search && !status && identityFoundationMutationsEnabled() && (
             <div className="mt-4 flex justify-center">
               <Link href="/admin/teachers/invites" className="btn-primary">
                 <Mail className="h-4 w-4" />
@@ -139,7 +119,7 @@ export default async function AdminTeachersPage({ searchParams }: PageProps) {
         basePath="/admin/teachers"
         page={result.page}
         pageCount={result.pageCount}
-        searchParams={{ search }}
+        searchParams={{ search, status }}
       />
     </div>
   );

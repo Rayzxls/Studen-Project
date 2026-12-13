@@ -41,6 +41,7 @@ export async function getDueSoonForStudent(
 
   const rows = await db.assignment.findMany({
     where: {
+      cancelledAt: null,
       // Active enrollment in an active course (single SQL hop, no
       // duplicate scope query — the join filters down to "courses this
       // student belongs to right now").

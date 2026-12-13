@@ -11,10 +11,12 @@ import {
   ShieldAlert,
   UserRound,
   Users,
+  ContactRound,
 } from "lucide-react";
 
 const baseItems = [
   { href: "/admin/dashboard", label: "ภาพรวม", icon: LayoutDashboard },
+  { href: "/admin/users", label: "ผู้ใช้งานทั้งหมด", icon: ContactRound },
   { href: "/admin/teachers", label: "ครู", icon: Users },
   { href: "/admin/students", label: "นักเรียน", icon: GraduationCap },
   { href: "/admin/courses", label: "รายวิชาทั้งหมด", icon: BookOpen },
@@ -31,13 +33,13 @@ export function AdminSidebar({
   const pathname = usePathname();
   const items = showModeration
     ? [
-        ...baseItems.slice(0, 5),
+        ...baseItems.slice(0, 6),
         {
           href: "/admin/moderation",
           label: "Moderation Center",
           icon: ShieldAlert,
         },
-        ...baseItems.slice(5),
+        ...baseItems.slice(6),
       ]
     : baseItems;
 

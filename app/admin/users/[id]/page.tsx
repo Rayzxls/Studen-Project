@@ -12,7 +12,6 @@ import { listStudentLearningResults } from "@/lib/scoring/queries";
 import { gradeForCourseOffering } from "@/lib/scoring/calc";
 import { DEFAULT_GRADE_THRESHOLDS } from "@/lib/scoring/constants";
 import { getAttendanceStatsForStudent } from "@/lib/attendance/queries";
-import { deriveLegacyAccountStatus } from "@/lib/account/status";
 import { AccountStatusBadge } from "@/components/admin/account-status-badge";
 import { AccountLifecycleCard } from "@/components/admin/account-lifecycle-card";
 import { accountLifecycleMutationsEnabled } from "@/lib/account/feature-flags";
@@ -38,6 +37,8 @@ export default async function AdminUserDetailPage({ params }: PageProps) {
     select: {
       id: true,
       identifier: true,
+      accountStatus: true,
+      email: true,
       role: true,
       isActive: true,
       profileImageId: true,
@@ -218,17 +219,13 @@ export default async function AdminUserDetailPage({ params }: PageProps) {
         ? `${user.admin.firstName} ${user.admin.lastName}`
         : user.identifier;
   const isSelf = user.id === session.user.id;
-  const accountStatus = deriveLegacyAccountStatus({
-    isActive: user.isActive,
-    deletedAt: user.deletedAt,
-    studentAnonymized: user.student?.anonymized,
-  });
+  const accountStatus = user.accountStatus;
   const lifecycleMutationsAvailable = accountLifecycleMutationsEnabled();
 
   return (
     <div className="mx-auto max-w-4xl px-6 py-8 space-y-6">
       <Link
-        href="/admin/teachers"
+        href="/admin/users"
         className="inline-flex items-center gap-1 text-xs text-black/60 hover:text-black"
       >
         <ChevronLeft className="h-3.5 w-3.5" />
@@ -253,7 +250,7 @@ export default async function AdminUserDetailPage({ params }: PageProps) {
               </h1>
               <p className="mt-1 flex items-center gap-2 text-sm text-black/60">
                 <Mail className="h-3.5 w-3.5" />
-                {user.teacher?.email ?? user.identifier}
+                {user.email ?? user.teacher?.email ?? user.identifier}
               </p>
             </div>
           </div>
