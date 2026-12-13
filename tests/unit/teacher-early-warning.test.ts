@@ -147,7 +147,14 @@ describe("getTeacherEarlyWarnings", () => {
         where: expect.objectContaining({
           courseOfferingId: { in: ["course-1"] },
           dueAt: { lt: NOW },
-          AND: [{ OR: [{ publishAt: null }, { publishAt: { lte: NOW } }] }],
+          cancelledAt: null,
+          AND: [
+            {
+              draftedAt: null,
+              deletedAt: null,
+              OR: [{ publishAt: null }, { publishAt: { lte: NOW } }],
+            },
+          ],
         }),
       })
     );

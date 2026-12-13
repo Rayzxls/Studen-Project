@@ -70,7 +70,11 @@ export async function privateThreadAccess(
     where: { id: ownerId, assignment: studentAssignment() },
     select: {
       enrollment: {
-        select: { studentId: true, courseOfferingId: true, removedAt: true },
+        select: {
+          studentId: true, // dependency-gate-allow(student-id-symbol-review): internal Enrollment FK to User.id for private thread access
+          courseOfferingId: true,
+          removedAt: true,
+        },
       },
       assignment: {
         select: {
@@ -160,7 +164,7 @@ async function resolveOwnerContext(
     if (!row) throw new NotFound("comment_owner_not_found");
     return {
       courseOfferingId: row.assignment.courseOfferingId,
-      studentOfSubmissionUserId: row.enrollment.studentId,
+      studentOfSubmissionUserId: row.enrollment.studentId, // dependency-gate-allow(student-id-symbol-review): private recipient is the enrolled account's User.id
     };
   }
   throw new Conflict("owner_type_not_supported_yet");

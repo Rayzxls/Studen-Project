@@ -96,8 +96,12 @@ describe("teacher-owned CourseOffering creation", () => {
   it("updates an existing course, keeps its join code and members and can clear optional fields", async () => {
     const courseOfferingId = ctx.courseOfferingId;
     const teacherUserId = ctx.teacherUserId;
-    const studentId = ctx.studentUserId;
-    await db.enrollment.create({ data: { courseOfferingId, studentId } });
+    await db.enrollment.create({
+      data: {
+        courseOfferingId,
+        studentId: ctx.studentUserId, // dependency-gate-allow(student-id-symbol-review): fixture uses the internal Enrollment FK to User.id
+      },
+    });
     const input = {
       courseOfferingId,
       teacherUserId,
@@ -111,7 +115,7 @@ describe("teacher-owned CourseOffering creation", () => {
     await updateCourseOffering(input);
     const course = await getCourseOfferingForStudent(
       courseOfferingId,
-      studentId
+      ctx.studentUserId
     );
     expect(course).toMatchObject({
       name: "วิทยาศาสตร์",

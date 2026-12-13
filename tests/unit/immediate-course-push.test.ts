@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => {
     material: { create: vi.fn() },
     assignment: { create: vi.fn(), update: vi.fn() },
     scoreItem: { create: vi.fn() },
+    auditLog: { create: vi.fn() },
   };
   return {
     tx,
