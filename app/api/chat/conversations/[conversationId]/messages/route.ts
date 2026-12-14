@@ -8,6 +8,7 @@ import {
 } from "@/lib/chat/direct-message";
 import { errorResponse, TooManyRequests, ValidationError } from "@/lib/errors";
 import { sendChatPushToUsers } from "@/lib/notification/push";
+import { chatVisibilityChanges } from "@/lib/chat/moderation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -28,8 +29,12 @@ export async function GET(request: Request, { params }: RouteProps) {
       afterMessageId: afterMessageId || undefined,
       ctx: { actorUserId: session.user.id },
     });
+    const changes = await chatVisibilityChanges(
+      conversationId,
+      request.headers.get("X-Chat-State")
+    );
     return NextResponse.json(
-      { conversationId, messages },
+      { conversationId, messages, changes },
       { headers: { "Cache-Control": "no-store" } }
     );
   } catch (error) {

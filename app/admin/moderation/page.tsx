@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { Flag, History, ShieldAlert } from "lucide-react";
 import { requireRole } from "@/lib/auth/guards";
 import { moderationCenterEnabled } from "@/lib/moderation/feature-flags";
+import { targetTypeLabel } from "@/lib/moderation/labels";
 import {
   getModerationQueue,
   type ModerationQueueFilter,
@@ -158,16 +159,4 @@ function StatusBadge({ status }: { status: string }) {
     DISMISSED: "ยกคำร้อง",
   };
   return <span className="badge badge-info">{labels[status] ?? status}</span>;
-}
-
-function targetTypeLabel(type: string): string {
-  const labels: Record<string, string> = {
-    COMMENT: "ความคิดเห็น",
-    ANNOUNCEMENT: "ประกาศ",
-    MATERIAL: "เอกสาร",
-    ASSIGNMENT: "การบ้าน",
-    FILE_ATTACHMENT: "ไฟล์แนบ",
-    PROFILE_IMAGE: "รูปโปรไฟล์",
-  };
-  return labels[type] ?? type;
 }
