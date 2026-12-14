@@ -1,3 +1,4 @@
+import { ArchiveNotice } from "@/components/assignment/archive";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { ChevronLeft } from "lucide-react";
@@ -39,9 +40,11 @@ export default async function TeacherSubmissionDetailPage({
   const { id: courseId, assignmentId, submissionId } = await params;
 
   let session;
+  let archived;
   try {
     const result = await assert.canMutateAssignment(assignmentId);
     session = result.session;
+    archived = !!result.assignment.course.archivedAt;
     if (result.assignment.courseOfferingId !== courseId) notFound();
   } catch {
     redirect("/dashboard");
@@ -114,6 +117,7 @@ export default async function TeacherSubmissionDetailPage({
 
   return (
     <div className="mx-auto max-w-3xl px-4 py-6">
+      {archived && <ArchiveNotice />}
       <Link
         href={`/teacher/courses/${courseId}/assignments/${assignmentId}`}
         className="inline-flex items-center gap-1 text-xs text-black/50 hover:text-black"
@@ -213,6 +217,7 @@ export default async function TeacherSubmissionDetailPage({
 
       <div className="mt-4">
         <CommentsThread
+          readOnly={archived}
           ownerType="SUBMISSION"
           ownerId={submission.id}
           courseOfferingId={courseId}

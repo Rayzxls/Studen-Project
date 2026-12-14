@@ -1,3 +1,4 @@
+import { ArchivedWorkLink } from "@/components/assignment/archive";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Archive, ChevronLeft } from "lucide-react";
@@ -101,6 +102,9 @@ export default async function StudentPastCoursesPage() {
                         </span>
                       )}
                     </div>
+                    {course.archivedAt && !enrollment.removedAt && (
+                      <ArchivedWorkLink role="student" courseId={course.id} />
+                    )}
                   </li>
                 );
               })}

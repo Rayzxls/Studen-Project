@@ -1,3 +1,4 @@
+import { ArchivedAssignments } from "@/components/assignment/archive";
 import { studentAssignment } from "@/lib/publishing/visibility";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
@@ -194,6 +195,7 @@ export default async function StudentAssignmentsListPage({
     select: {
       id: true,
       name: true,
+      archivedAt: true,
       subjectCode: true,
       learnerGroupLabel: true,
       academicPeriodLabel: true,
@@ -209,6 +211,13 @@ export default async function StudentAssignmentsListPage({
     },
   });
   if (!course) notFound();
+  if (course.archivedAt)
+    return (
+      <ArchivedAssignments
+        role="student"
+        course={{ id, name: course.name, archivedAt: course.archivedAt }}
+      />
+    );
 
   const assignments = await db.assignment.findMany({
     where: { courseOfferingId: id, ...studentAssignment() },

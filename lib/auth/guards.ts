@@ -305,7 +305,7 @@ export const assert = {
       scoreItemId: string | null;
       submissionClosed: boolean;
       autoCloseAtDue: boolean;
-      course: { name: string; teacherId: string };
+      course: { name: string; teacherId: string; archivedAt: Date | null };
     };
   }> {
     const session = await requireAuth();
@@ -320,7 +320,7 @@ export const assert = {
         scoreItemId: true,
         submissionClosed: true,
         autoCloseAtDue: true,
-        course: { select: { name: true, teacherId: true } },
+        course: { select: { name: true, teacherId: true, archivedAt: true } },
       },
     });
     if (!assignment) throw new NotFound("assignment_not_found");
@@ -361,7 +361,11 @@ export const assert = {
   }> {
     const session = await requireAuth();
     const assignment = await db.assignment.findUnique({
-      where: { id: assignmentId, ...studentAssignment() },
+      where: {
+        id: assignmentId,
+        ...studentAssignment(),
+        course: { archivedAt: null },
+      },
       select: {
         id: true,
         courseOfferingId: true,
@@ -520,7 +524,12 @@ export const assert = {
     const session = await requireAuth();
     if (ownerType === "ASSIGNMENT") {
       const assignment = await db.assignment.findUnique({
-        where: { id: ownerId, cancelledAt: null, deletedAt: null },
+        where: {
+          id: ownerId,
+          cancelledAt: null,
+          deletedAt: null,
+          course: { archivedAt: null },
+        },
         select: { course: { select: { teacherId: true } } },
       });
       if (!assignment) {
@@ -568,7 +577,7 @@ export const assert = {
     }
     if (ownerType === "SUBMISSION") {
       const submission = await db.submission.findUnique({
-        where: { id: ownerId },
+        where: { id: ownerId, assignment: { course: { archivedAt: null } } },
         select: {
           enrollment: { select: { studentId: true, removedAt: true } },
         },

@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { ChevronLeft, Scale, ShieldCheck } from "lucide-react";
 import { TopNav } from "@/components/layout/top-nav";
 import { AppealForm } from "@/components/moderation/appeal-form";
-import { requireAuth } from "@/lib/auth/guards";
+import { getValidSession } from "@/lib/auth/guards";
 import { moderationCenterEnabled } from "@/lib/moderation/feature-flags";
 import { getOwnedModerationCases } from "@/lib/moderation/queries";
 import { restrictionLabel, targetTypeLabel } from "@/lib/moderation/labels";
@@ -11,7 +11,8 @@ import { restrictionLabel, targetTypeLabel } from "@/lib/moderation/labels";
 export const dynamic = "force-dynamic";
 
 export default async function MyModerationPage() {
-  const session = await requireAuth();
+  const session = await getValidSession();
+  if (!session) redirect("/login");
   if (!moderationCenterEnabled()) redirect("/dashboard");
 
   const cases = await getOwnedModerationCases(session.user.id);

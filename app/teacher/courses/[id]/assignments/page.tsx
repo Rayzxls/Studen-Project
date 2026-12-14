@@ -1,3 +1,4 @@
+import { ArchivedAssignments } from "@/components/assignment/archive";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { SubmissionStatus } from "@prisma/client";
@@ -42,7 +43,19 @@ export default async function AssignmentsListPage({ params }: PageProps) {
 
   const { id } = await params;
   const course = await getCourseOfferingForTeacher(id, session.user.id);
-  if (!course) notFound();
+  if (!course) {
+    const archived = await db.courseOffering.findFirst({
+      where: { id, teacherId: session.user.id, archivedAt: { not: null } },
+      select: { id: true, name: true, archivedAt: true },
+    });
+    if (!archived?.archivedAt) notFound();
+    return (
+      <ArchivedAssignments
+        role="teacher"
+        course={{ ...archived, archivedAt: archived.archivedAt }}
+      />
+    );
+  }
 
   // Server component — captured once per request. React 19 purity lint
   // doesn't distinguish server from client; suppress for this single read.

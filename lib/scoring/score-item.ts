@@ -19,6 +19,7 @@ import { studentAssignment } from "@/lib/publishing/visibility";
 
 import type { Prisma, ScoreItem, ScoreItemSource } from "@prisma/client";
 import { db } from "@/lib/db/client";
+import { requireActiveCourse } from "@/lib/course/require-active";
 import { audit } from "@/lib/audit/log";
 import { Conflict, Forbidden, NotFound, ValidationError } from "@/lib/errors";
 import {
@@ -92,6 +93,7 @@ export async function createScoreItem(
     if (course.teacherId !== ctx.actorUserId) {
       throw new Forbidden("not_course_owner");
     }
+    await requireActiveCourse(tx, input.courseOfferingId);
 
     return tx.scoreItem.create({
       data: {
@@ -165,7 +167,7 @@ export async function updateScoreItem(
 
     if (ctx.courseId && ctx.courseId !== current.courseOfferingId)
       throw new Forbidden("not_course_owner");
-    if (current.course.archivedAt) throw new Forbidden("course_archived");
+    await requireActiveCourse(tx, current.courseOfferingId);
     if (current.assignment?.cancelledAt || current.assignment?.deletedAt)
       throw new Conflict("inactive_assignment");
     if (current.source === "QUIZ_LINKED")
@@ -298,6 +300,7 @@ export async function publishScoreItem(
     if (current.course.teacherId !== ctx.actorUserId) {
       throw new Forbidden("not_course_owner");
     }
+    await requireActiveCourse(tx, current.courseOfferingId);
     if (current.publishedAt !== null) {
       throw new Conflict("already_published");
     }
@@ -390,6 +393,7 @@ export async function deleteScoreItem(
     if (current.course.teacherId !== ctx.actorUserId) {
       throw new Forbidden("not_course_owner");
     }
+    await requireActiveCourse(tx, current.courseOfferingId);
 
     const isPublished = current.publishedAt !== null;
     if (isPublished && reasonTrimmed.length < REASON_MIN) {

@@ -45,6 +45,7 @@ export async function CommentsThread({
   title = "ความคิดเห็น",
   emptyText = "ยังไม่มีความคิดเห็น เป็นคนแรกที่ตอบ",
   variant = "default",
+  readOnly = false,
 }: {
   ownerType: CommentOwnerType;
   ownerId: string;
@@ -54,6 +55,7 @@ export async function CommentsThread({
   title?: string;
   emptyText?: string;
   variant?: "default" | "social";
+  readOnly?: boolean;
   /**
    * Optional override for the path the actions revalidate after a
    * mutation. SUBMISSION threads pass this because the per-submission
@@ -202,7 +204,7 @@ export async function CommentsThread({
               : "rounded-xl border border-dashed border-black/15 p-6 text-center text-sm text-black/50"
           }
         >
-          {emptyText}
+          {readOnly ? "ไม่มีความคิดเห็น" : emptyText}
         </p>
       ) : (
         <ul
@@ -293,7 +295,7 @@ export async function CommentsThread({
                       </p>
                     )}
                   </div>
-                  {isAlive && (
+                  {isAlive && !readOnly && !access?.readOnly && (
                     <div className="flex shrink-0 items-center gap-0.5">
                       {isOwn && withinEditWindow && (
                         <EditCommentDialog
@@ -330,7 +332,7 @@ export async function CommentsThread({
         </ul>
       )}
 
-      {access?.readOnly ? (
+      {readOnly || access?.readOnly ? (
         <p className="mt-3 text-xs text-ink-soft">อ่านได้อย่างเดียว</p>
       ) : (
         <CommentComposer

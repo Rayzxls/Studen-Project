@@ -34,6 +34,8 @@ import { studentAssignment } from "@/lib/publishing/visibility";
 import { can, type Session } from "@/lib/auth/permissions";
 import type { CommentOwnerType, Role } from "@prisma/client";
 import { db } from "@/lib/db/client";
+import { requireActiveCourse } from "@/lib/course/require-active";
+import type { Prisma } from "@prisma/client";
 import { audit } from "@/lib/audit/log";
 import { Conflict, Forbidden, NotFound, ValidationError } from "@/lib/errors";
 import { clipExcerpt, fanOutTargeted, fanOutThread } from "@/lib/notification";
@@ -125,10 +127,11 @@ interface OwnerContext {
  */
 async function resolveOwnerContext(
   ownerType: CommentOwnerType,
-  ownerId: string
+  ownerId: string,
+  client: Prisma.TransactionClient = db
 ): Promise<OwnerContext> {
   if (ownerType === "ASSIGNMENT") {
-    const row = await db.assignment.findUnique({
+    const row = await client.assignment.findUnique({
       where: { id: ownerId, ...studentAssignment() },
       select: { courseOfferingId: true },
     });
@@ -136,7 +139,7 @@ async function resolveOwnerContext(
     return { courseOfferingId: row.courseOfferingId };
   }
   if (ownerType === "MATERIAL") {
-    const row = await db.material.findUnique({
+    const row = await client.material.findUnique({
       where: { id: ownerId, AND: publishedWhere("STUDENT") },
       select: { courseOfferingId: true, deletedAt: true },
     });
@@ -145,7 +148,7 @@ async function resolveOwnerContext(
     return { courseOfferingId: row.courseOfferingId };
   }
   if (ownerType === "ANNOUNCEMENT") {
-    const row = await db.announcement.findUnique({
+    const row = await client.announcement.findUnique({
       where: { id: ownerId, AND: publishedWhere("STUDENT") },
       select: { courseOfferingId: true, deletedAt: true },
     });
@@ -154,7 +157,7 @@ async function resolveOwnerContext(
     return { courseOfferingId: row.courseOfferingId };
   }
   if (ownerType === "SUBMISSION") {
-    const row = await db.submission.findUnique({
+    const row = await client.submission.findUnique({
       where: { id: ownerId, assignment: studentAssignment() },
       select: {
         enrollment: { select: { studentId: true } },
@@ -268,6 +271,7 @@ export async function createComment(
   // P7-2 — wrap in tx so the comment insert + COMMENT_REPLIED fan-out
   // either commit together or roll back together (Pattern 2 extended).
   const created = await db.$transaction(async (tx) => {
+    await requireActiveCourse(tx, owner.courseOfferingId);
     const row = await tx.comment.create({
       data: {
         ownerType: parsed.ownerType,
@@ -430,6 +434,8 @@ export async function editComment(
       select: {
         id: true,
         authorId: true,
+        ownerId: true,
+        ownerType: true,
         createdAt: true,
         deletedAt: true,
       },
@@ -439,6 +445,12 @@ export async function editComment(
     if (current.authorId !== ctx.actorUserId) {
       throw new Forbidden("not_comment_author");
     }
+    const owner = await resolveOwnerContext(
+      current.ownerType,
+      current.ownerId,
+      tx
+    );
+    await requireActiveCourse(tx, owner.courseOfferingId);
     if (
       !isWithinCommentEditWindow({
         createdAt: current.createdAt,
@@ -475,13 +487,25 @@ export async function selfDeleteComment(
   await db.$transaction(async (tx) => {
     const current = await tx.comment.findUnique({
       where: { id: commentId },
-      select: { id: true, authorId: true, deletedAt: true },
+      select: {
+        id: true,
+        ownerId: true,
+        ownerType: true,
+        authorId: true,
+        deletedAt: true,
+      },
     });
     if (!current) throw new NotFound("comment_not_found");
     if (current.deletedAt !== null) throw new Conflict("comment_deleted");
     if (current.authorId !== ctx.actorUserId) {
       throw new Forbidden("not_comment_author");
     }
+    const owner = await resolveOwnerContext(
+      current.ownerType,
+      current.ownerId,
+      tx
+    );
+    await requireActiveCourse(tx, owner.courseOfferingId);
     await tx.comment.update({
       where: { id: commentId },
       data: { deletedAt: new Date(), deletedById: ctx.actorUserId },
@@ -531,8 +555,10 @@ export async function moderateDeleteComment(
     if (ctx.actorRole === "TEACHER") {
       const owner = await resolveOwnerContext(
         current.ownerType,
-        current.ownerId
+        current.ownerId,
+        tx
       );
+      await requireActiveCourse(tx, owner.courseOfferingId);
       const teacherId = await getCourseTeacherId(owner.courseOfferingId);
       if (teacherId !== ctx.actorUserId) {
         throw new Forbidden("not_course_owner");
