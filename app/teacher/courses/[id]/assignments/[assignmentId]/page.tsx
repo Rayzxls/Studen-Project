@@ -1,3 +1,4 @@
+import { ArchiveNotice } from "@/components/assignment/archive";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import {
@@ -91,21 +92,25 @@ export default async function AssignmentReviewWorkspacePage({
 }: PageProps) {
   const { id: courseId, assignmentId } = await params;
   const { sid, filter: filterRaw } = await searchParams;
-  const filter: Filter = (
-    ["pending", "returned", "graded", "all"] as const
-  ).includes(filterRaw as Filter)
-    ? (filterRaw as Filter)
-    : "pending";
 
   let session;
+  let archived;
   try {
     const result = await assert.canMutateAssignment(assignmentId);
     session = result.session;
+    archived = !!result.assignment.course.archivedAt;
     if (result.assignment.courseOfferingId !== courseId) notFound();
   } catch {
     redirect("/dashboard");
   }
 
+  const filter: Filter = (
+    ["pending", "returned", "graded", "all"] as const
+  ).includes(filterRaw as Filter)
+    ? (filterRaw as Filter)
+    : archived
+      ? "all"
+      : "pending";
   // Pattern 14 — active ∪ ever-submitted enrollment union.
   const [activeEnrollments, submittedEnrollments, assignment] =
     await Promise.all([
@@ -335,6 +340,7 @@ export default async function AssignmentReviewWorkspacePage({
       >
         <ChevronLeft className="h-3 w-3" /> กลับไปยังรายการการบ้าน
       </Link>
+      {archived && <ArchiveNotice />}
 
       {/* Assignment brief — compact header */}
       <div className="card mt-3 p-5">
@@ -609,6 +615,7 @@ export default async function AssignmentReviewWorkspacePage({
                   </summary>
                   <div className="px-5 pb-5">
                     <CommentsThread
+                      readOnly={archived}
                       ownerType="SUBMISSION"
                       ownerId={activeDetail.id}
                       courseOfferingId={courseId}
@@ -633,7 +640,9 @@ export default async function AssignmentReviewWorkspacePage({
                     className="h-4 w-4 text-black/40"
                     aria-hidden="true"
                   />
-                  <h2 className="text-sm font-semibold text-black">ตรวจงาน</h2>
+                  <h2 className="text-sm font-semibold text-black">
+                    {archived ? "ผลการตรวจ" : "ตรวจงาน"}
+                  </h2>
                 </div>
                 {assignment.isScored && activeRow.scoreValue !== null && (
                   <p className="mt-2 rounded-lg bg-blue-50 px-3 py-1.5 text-xs text-blue-700">
@@ -643,23 +652,27 @@ export default async function AssignmentReviewWorkspacePage({
                     </span>
                   </p>
                 )}
-                <div className="mt-4">
-                  <ReviewPanel
-                    courseId={courseId}
-                    assignmentId={assignmentId}
-                    submissionId={activeDetail.id}
-                    isScored={assignment.isScored}
-                    fullScore={assignment.scoreItem?.fullScore ?? null}
-                    isScoreItemPublished={isScoreItemPublished}
-                    currentValue={activeRow.scoreValue}
-                  />
-                </div>
+                {!archived && (
+                  <div className="mt-4">
+                    <ReviewPanel
+                      courseId={courseId}
+                      assignmentId={assignmentId}
+                      submissionId={activeDetail.id}
+                      isScored={assignment.isScored}
+                      fullScore={assignment.scoreItem?.fullScore ?? null}
+                      isScoreItemPublished={isScoreItemPublished}
+                      currentValue={activeRow.scoreValue}
+                    />
+                  </div>
+                )}
               </div>
             ) : (
               <div className="card p-5 text-center text-xs text-black/40">
                 {activeRow && !activeRow.submittedAt
                   ? "นักเรียนยังไม่ส่งงาน จึงยังตรวจงานไม่ได้"
-                  : "เลือกงานเพื่อเริ่มตรวจ"}
+                  : archived
+                    ? "เลือกงานเพื่อดูรายละเอียด"
+                    : "เลือกงานเพื่อเริ่มตรวจ"}
               </div>
             )}
           </aside>

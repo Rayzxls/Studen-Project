@@ -5,6 +5,7 @@ import { requireRole } from "@/lib/auth/guards";
 import { bulkUpsertScoreEntries } from "@/lib/scoring/score-entry";
 import { getRequestMeta } from "@/lib/utils/request";
 import { HttpError, ValidationError } from "@/lib/errors";
+import { courseWriteError } from "@/lib/course/require-active";
 
 /**
  * Server Action — submit the per-ScoreItem grid (Phase 5 · P5-4b).
@@ -81,7 +82,8 @@ export async function submitScoreGridAction(
     return { ok: true, upserted: result.upserted, audited: result.audited };
   } catch (err) {
     if (err instanceof ValidationError) return { fieldErrors: err.errors };
-    if (err instanceof HttpError) return { error: err.message };
+    if (err instanceof HttpError)
+      return { error: courseWriteError(err.message) };
     throw err;
   }
 }

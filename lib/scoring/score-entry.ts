@@ -11,6 +11,7 @@
 
 import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db/client";
+import { requireActiveCourse } from "@/lib/course/require-active";
 import { audit } from "@/lib/audit/log";
 import { Conflict, Forbidden, NotFound, ValidationError } from "@/lib/errors";
 import { fanOutTargetedMany } from "@/lib/notification";
@@ -115,6 +116,7 @@ export async function bulkUpsertScoreEntries(params: {
     if (scoreItem.course.teacherId !== params.actorUserId) {
       throw new Forbidden("not_course_owner");
     }
+    await requireActiveCourse(tx, scoreItem.courseOfferingId);
 
     // Value range check against this item's fullScore.
     for (const item of params.items) {

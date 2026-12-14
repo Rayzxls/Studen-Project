@@ -1,19 +1,26 @@
 import { render, screen } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import MyModerationPage from "@/app/moderation/page";
+import { getOwnedModerationCases } from "@/lib/moderation/queries";
 
+const { session } = vi.hoisted(() => ({
+  session: vi.fn<() => { user: { id: string; sessionVersion: number } } | null>(
+    () => ({ user: { id: "owner", sessionVersion: 1 } })
+  ),
+}));
+vi.mock("@/lib/auth", () => ({ auth: session }));
+vi.mock("@/lib/db/client", () => ({
+  db: { user: { findUnique: async () => ({ sessionVersion: 1 }) } },
+}));
 vi.mock("@/components/layout/top-nav", () => ({ TopNav: () => null }));
 vi.mock("@/components/moderation/appeal-form", () => ({
   AppealForm: () => null,
-}));
-vi.mock("@/lib/auth/guards", () => ({
-  requireAuth: async () => ({ user: { id: "owner" } }),
 }));
 vi.mock("@/lib/moderation/feature-flags", () => ({
   moderationCenterEnabled: () => true,
 }));
 vi.mock("@/lib/moderation/queries", () => ({
-  getOwnedModerationCases: async () => [
+  getOwnedModerationCases: vi.fn(async () => [
     {
       id: "case-1",
       targetType: "CHAT_MESSAGE",
@@ -24,11 +31,24 @@ vi.mock("@/lib/moderation/queries", () => ({
       appealDeadline: null,
       userMessage: "กรุณางดโฆษณาในห้องเรียน",
     },
-  ],
+  ]),
 }));
+
+it.each([
+  ["missing", null],
+  ["revoked", { user: { id: "owner", sessionVersion: 0 } }],
+] as const)("redirects a %s session before reading cases", async (_, value) => {
+  session.mockReturnValueOnce(value);
+  vi.mocked(getOwnedModerationCases).mockClear();
+  await expect(MyModerationPage()).rejects.toMatchObject({
+    digest: "NEXT_REDIRECT;replace;/login;307;",
+  });
+  expect(getOwnedModerationCases).not.toHaveBeenCalled();
+});
 
 it("shows the owner a closed, still-hidden chat decision in Thai", async () => {
   render(await MyModerationPage());
+  expect(getOwnedModerationCases).toHaveBeenCalledWith("owner");
   expect(screen.getByText("ดำเนินการแล้ว")).toBeVisible();
   expect(screen.getByText("กรุณางดโฆษณาในห้องเรียน")).toBeVisible();
   expect(screen.queryByText(/ระหว่างการตรวจสอบ|CHAT_MESSAGE/)).toBeNull();

@@ -1,4 +1,5 @@
 import { studentAssignment } from "@/lib/publishing/visibility";
+import { requireActiveCourse } from "@/lib/course/require-active";
 /**
  * Submission lifecycle — Phase 6 · ADR-0020
  *
@@ -122,13 +123,12 @@ export async function ensureSubmission(
   enrollmentId: string
 ): Promise<{ id: string; status: Submission["status"] }> {
   return db.$transaction(async (tx) => {
-    if (
-      !(await tx.assignment.findUnique({
-        where: { id: assignmentId, ...studentAssignment() },
-        select: { id: true },
-      }))
-    )
-      throw new NotFound("assignment_not_found");
+    const assignment = await tx.assignment.findUnique({
+      where: { id: assignmentId, ...studentAssignment() },
+      select: { courseOfferingId: true },
+    });
+    if (!assignment) throw new NotFound("assignment_not_found");
+    await requireActiveCourse(tx, assignment.courseOfferingId);
     return findOrCreateSubmission(tx, assignmentId, enrollmentId);
   }, TX_OPTS);
 }
@@ -200,6 +200,7 @@ export async function submitVersion(
       },
     });
     if (!assignment) throw new NotFound("assignment_not_found");
+    await requireActiveCourse(tx, assignment.courseOfferingId);
 
     const window = checkSubmissionWindow({
       submissionClosed: assignment.submissionClosed,
@@ -383,6 +384,7 @@ export async function withdrawSubmission(
       },
     });
     if (!submission) throw new NotFound("submission_not_found");
+    await requireActiveCourse(tx, submission.assignment.courseOfferingId);
     if (submission.assignmentId !== input.assignmentId) {
       throw new Forbidden("submission_assignment_mismatch");
     }
@@ -495,6 +497,7 @@ export async function hideSubmissionVersion(
     if (!version) throw new NotFound("submission_version_not_found");
 
     const sub = version.submission;
+    await requireActiveCourse(tx, sub.assignment.courseOfferingId);
     if (
       sub.id !== input.submissionId ||
       sub.assignmentId !== input.assignmentId
@@ -571,6 +574,7 @@ export async function returnSubmission(
         assignment: {
           select: {
             id: true,
+            courseOfferingId: true,
             course: { select: { teacherId: true } },
           },
         },
@@ -580,6 +584,7 @@ export async function returnSubmission(
     if (submission.assignment.course.teacherId !== ctx.actorUserId) {
       throw new Forbidden("not_course_owner");
     }
+    await requireActiveCourse(tx, submission.assignment.courseOfferingId);
 
     // RETURNED → RETURNED is a no-op (teacher clicking twice).
     if (submission.status === "RETURNED") {
@@ -707,6 +712,7 @@ export async function gradeSubmission(
             id: true,
             isScored: true,
             scoreItemId: true,
+            courseOfferingId: true,
             course: { select: { teacherId: true } },
             scoreItem: {
               select: { id: true, fullScore: true, publishedAt: true },
@@ -719,6 +725,7 @@ export async function gradeSubmission(
     if (submission.assignment.course.teacherId !== ctx.actorUserId) {
       throw new Forbidden("not_course_owner");
     }
+    await requireActiveCourse(tx, submission.assignment.courseOfferingId);
 
     if (submission.assignment.isScored) {
       const scoreItem = submission.assignment.scoreItem;

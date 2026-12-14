@@ -14,7 +14,11 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { db } from "@/lib/db/client";
 import { Conflict, Forbidden } from "@/lib/errors";
 import { createAssignment } from "@/lib/assignment/assignment";
+import { archiveCourseOffering } from "@/lib/course/archive";
+import { upsertScoreEntry } from "@/lib/scoring/score-entry";
 import {
+  ensureSubmission,
+  withdrawSubmission,
   gradeSubmission,
   returnSubmission,
   submitVersion,
@@ -58,6 +62,65 @@ async function makeAssignment(opts: {
     { actorUserId: ctx.teacherUserId }
   );
 }
+
+it("freezes archived work even for an open submission form or gradebook", async () => {
+  const courseOfferingId = ctx.courseOfferingId;
+  const enrollment = await enrollStudent(courseOfferingId, ctx.studentUserId);
+  const student = { actorUserId: ctx.studentUserId };
+  const teacher = { actorUserId: ctx.teacherUserId };
+  const task = await makeAssignment({ scored: true });
+  const untouched = await makeAssignment({});
+  const input = {
+    assignmentId: task.id,
+    submissionId: "",
+    textContent: "original",
+    links: [],
+    fileAttachmentIds: [],
+  };
+  const { submissionId } = await submitVersion(input, student);
+  await archiveCourseOffering({
+    courseOfferingId,
+    ...teacher,
+    reason: "End of term",
+  });
+
+  const blocked = [
+    () =>
+      submitVersion({ ...input, submissionId, textContent: "new" }, student),
+    () =>
+      gradeSubmission({ submissionId, value: 8, markGraded: true }, teacher),
+    () =>
+      upsertScoreEntry({
+        ...teacher,
+        enrollmentId: enrollment.id,
+        scoreItemId: task.scoreItemId!,
+        value: 9,
+      }),
+    () => returnSubmission({ submissionId, comment: "please revise" }, teacher),
+    () => withdrawSubmission({ assignmentId: task.id, submissionId }, student),
+    () => ensureSubmission(untouched.id, enrollment.id),
+    () => submitVersion({ ...input, assignmentId: untouched.id }, student),
+  ];
+  for (const write of blocked) {
+    await expect.soft(write()).rejects.toThrow("course_archived");
+  }
+  const rows = await db.submission.findMany({
+    where: { enrollmentId: enrollment.id },
+    select: {
+      status: true,
+      versions: { select: { textContent: true, isCurrent: true } },
+    },
+  });
+  expect(rows).toEqual([
+    {
+      status: "SUBMITTED",
+      versions: [{ textContent: "original", isCurrent: true }],
+    },
+  ]);
+  expect(
+    await db.scoreEntry.count({ where: { enrollmentId: enrollment.id } })
+  ).toBe(0);
+});
 
 describe("submitVersion — initial submit + resubmit", () => {
   it("first submit lazy-materialises Submission + SubmissionVersion v1", async () => {

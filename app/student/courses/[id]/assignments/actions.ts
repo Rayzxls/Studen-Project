@@ -9,6 +9,7 @@ import {
 } from "@/lib/assignment/submission";
 import { getRequestMeta } from "@/lib/utils/request";
 import { HttpError, ValidationError } from "@/lib/errors";
+import { courseWriteError } from "@/lib/course/require-active";
 
 /**
  * Server Actions — Student submit + voluntary resubmit (Phase 6 · P6-6).
@@ -90,7 +91,8 @@ export async function submitVersionAction(
     );
   } catch (err) {
     if (err instanceof ValidationError) return { fieldErrors: err.errors };
-    if (err instanceof HttpError) return { error: err.message };
+    if (err instanceof HttpError)
+      return { error: courseWriteError(err.message) };
     throw err;
   }
 
@@ -128,7 +130,8 @@ export async function hideVersionAction(
       }
     );
   } catch (err) {
-    if (err instanceof HttpError) return { error: err.message };
+    if (err instanceof HttpError)
+      return { error: courseWriteError(err.message) };
     throw err;
   }
 
@@ -165,7 +168,8 @@ export async function withdrawSubmissionAction(
       }
     );
   } catch (err) {
-    if (err instanceof HttpError) return { error: err.message };
+    if (err instanceof HttpError)
+      return { error: courseWriteError(err.message) };
     throw err;
   }
 

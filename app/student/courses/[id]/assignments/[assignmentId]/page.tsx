@@ -1,3 +1,5 @@
+import { ArchiveNotice } from "@/components/assignment/archive";
+import { SubmissionFilePreview } from "@/components/assignment/submission-file-preview";
 import { studentAssignment } from "@/lib/publishing/visibility";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
@@ -86,12 +88,18 @@ export default async function StudentAssignmentDetailPage({
         courseOfferingId: courseId,
       },
     },
-    select: { id: true, removedAt: true },
+    select: {
+      id: true,
+      removedAt: true,
+      course: { select: { archivedAt: true } },
+    },
   });
   if (!enrollment || enrollment.removedAt !== null) notFound();
+  const archivedAt = enrollment.course.archivedAt;
+  const archived = !!archivedAt;
 
   const assignment = await db.assignment.findUnique({
-    where: { id: assignmentId, ...studentAssignment() },
+    where: { id: assignmentId, ...studentAssignment(archivedAt ?? undefined) },
     select: {
       id: true,
       courseOfferingId: true,
@@ -145,7 +153,7 @@ export default async function StudentAssignmentDetailPage({
       Boolean(file)
     );
 
-  if (!assignment.submissionClosed) {
+  if (!archived && !assignment.submissionClosed) {
     await ensureSubmission(assignmentId, enrollment.id);
   }
 
@@ -167,6 +175,7 @@ export default async function StudentAssignmentDetailPage({
           id: true,
           versionNumber: true,
           textContent: true,
+          fileAttachmentIds: true,
           links: true,
           submittedAt: true,
           isLate: true,
@@ -177,6 +186,27 @@ export default async function StudentAssignmentDetailPage({
     },
   });
 
+  const versionFiles =
+    archived && submission
+      ? await db.fileAttachment.findMany({
+          where: {
+            ownerType: "SUBMISSION",
+            ownerId: submission.id,
+            deletedAt: null,
+            id: {
+              in: submission.versions.flatMap((v) =>
+                jsonStringArray(v.fileAttachmentIds)
+              ),
+            },
+          },
+          select: {
+            id: true,
+            originalFilename: true,
+            sizeBytes: true,
+            mimeType: true,
+          },
+        })
+      : [];
   const showGrade =
     assignment.isScored &&
     assignment.scoreItem !== null &&
@@ -215,6 +245,7 @@ export default async function StudentAssignmentDetailPage({
   // the student's path there is "แก้ไขงาน" (resubmit), never withdraw
   // (the lib layer rejects it too). GRADED is final.
   const canWithdrawSubmittedWork =
+    !archived &&
     Boolean(submission) &&
     hasCurrentVersion &&
     (currentStatus === "SUBMITTED" || currentStatus === "LATE_SUBMITTED") &&
@@ -222,6 +253,7 @@ export default async function StudentAssignmentDetailPage({
 
   const privateThread = submission ? (
     <CommentsThread
+      readOnly={archived}
       ownerType="SUBMISSION"
       ownerId={submission.id}
       courseOfferingId={courseId}
@@ -234,183 +266,194 @@ export default async function StudentAssignmentDetailPage({
   ) : null;
   return (
     <>
-      <div className="lg:hidden">
-        <div className="min-h-[100svh] bg-bg text-black">
-          <header className="glass-nav sticky top-0 z-30 flex h-16 items-center justify-between px-4">
-            <Link
-              href={`/student/courses/${courseId}/assignments`}
-              className="grid h-11 w-11 place-items-center rounded-full text-black/55 transition hover:bg-black/5 hover:text-black"
-              aria-label="กลับ"
-            >
-              <ChevronLeft className="h-7 w-7" aria-hidden="true" />
-            </Link>
-            <button
-              type="button"
-              className="grid h-11 w-11 place-items-center rounded-full text-black/45 transition hover:bg-black/5 hover:text-black"
-              aria-label="เมนูเพิ่มเติม"
-            >
-              <MoreVertical className="h-6 w-6" aria-hidden="true" />
-            </button>
-          </header>
+      {!archived && (
+        <div className="lg:hidden">
+          <div className="min-h-[100svh] bg-bg text-black">
+            <header className="glass-nav sticky top-0 z-30 flex h-16 items-center justify-between px-4">
+              <Link
+                href={`/student/courses/${courseId}/assignments`}
+                className="grid h-11 w-11 place-items-center rounded-full text-black/55 transition hover:bg-black/5 hover:text-black"
+                aria-label="กลับ"
+              >
+                <ChevronLeft className="h-7 w-7" aria-hidden="true" />
+              </Link>
+              <button
+                type="button"
+                className="grid h-11 w-11 place-items-center rounded-full text-black/45 transition hover:bg-black/5 hover:text-black"
+                aria-label="เมนูเพิ่มเติม"
+              >
+                <MoreVertical className="h-6 w-6" aria-hidden="true" />
+              </button>
+            </header>
 
-          <main className="px-4 pb-76 pt-4">
-            <section className="overflow-hidden rounded-[28px] bg-white shadow-[0_14px_38px_rgba(15,23,42,0.08)] ring-1 ring-black/[0.04]">
-              <div className="h-1.5 bg-blue-500" />
-              <div className="p-5">
-                <div className="flex items-start gap-3">
-                  <div className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-blue-500 p-[2px]">
-                    <div className="grid h-full w-full place-items-center rounded-full bg-surface">
-                      <FileText
-                        className="h-5 w-5 text-blue-500"
-                        aria-hidden="true"
-                      />
+            <main className="px-4 pb-76 pt-4">
+              <section className="overflow-hidden rounded-[28px] bg-white shadow-[0_14px_38px_rgba(15,23,42,0.08)] ring-1 ring-black/[0.04]">
+                <div className="h-1.5 bg-blue-500" />
+                <div className="p-5">
+                  <div className="flex items-start gap-3">
+                    <div className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-blue-500 p-[2px]">
+                      <div className="grid h-full w-full place-items-center rounded-full bg-surface">
+                        <FileText
+                          className="h-5 w-5 text-blue-500"
+                          aria-hidden="true"
+                        />
+                      </div>
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-semibold text-black/50">
+                        โพสต์งานจากครู
+                      </p>
+                      <h1 className="mt-1 text-3xl font-semibold leading-tight tracking-normal text-black">
+                        {assignment.title}
+                      </h1>
                     </div>
                   </div>
-                  <div className="min-w-0 flex-1">
-                    <p className="text-xs font-semibold text-black/50">
-                      โพสต์งานจากครู
-                    </p>
-                    <h1 className="mt-1 text-3xl font-semibold leading-tight tracking-normal text-black">
-                      {assignment.title}
-                    </h1>
-                  </div>
-                </div>
 
-                <div className="mt-5 flex flex-wrap gap-2">
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-3 py-1.5 text-xs font-medium text-blue-700 ring-1 ring-blue-500/10">
-                    <CalendarClock className="h-3.5 w-3.5" aria-hidden="true" />
-                    {dueLabel}
-                  </span>
-                  {assignment.isScored && (
-                    <span className="badge badge-info">
-                      {assignment.scoreItem?.fullScore ?? "-"} คะแนน
+                  <div className="mt-5 flex flex-wrap gap-2">
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-3 py-1.5 text-xs font-medium text-blue-700 ring-1 ring-blue-500/10">
+                      <CalendarClock
+                        className="h-3.5 w-3.5"
+                        aria-hidden="true"
+                      />
+                      {dueLabel}
                     </span>
+                    {assignment.isScored && (
+                      <span className="badge badge-info">
+                        {assignment.scoreItem?.fullScore ?? "-"} คะแนน
+                      </span>
+                    )}
+                  </div>
+
+                  <a
+                    href="#class-comments"
+                    className="mt-5 flex min-h-11 items-center gap-2 rounded-2xl bg-black/[0.025] px-4 py-3 text-sm font-medium text-blue-700 transition hover:bg-blue-50"
+                  >
+                    <MessageSquare className="h-5 w-5" aria-hidden="true" />
+                    <span>เพิ่มความคิดเห็นในชั้นเรียน</span>
+                  </a>
+
+                  {assignment.description && (
+                    <div className="assignment-brief-panel mt-5 whitespace-pre-wrap rounded-[22px] p-4 text-[15px] leading-7">
+                      {assignment.description}
+                    </div>
                   )}
+
+                  <AssignmentDetailSummary
+                    dueLabel={dueLabel}
+                    fullScore={
+                      assignment.isScored
+                        ? (assignment.scoreItem?.fullScore ?? null)
+                        : null
+                    }
+                    allowText={assignment.allowText}
+                    allowFile={assignment.allowFile}
+                    allowLink={assignment.allowLink}
+                    attachmentCount={assignmentFiles.length}
+                    linkCount={
+                      Array.isArray(assignment.linkUrls)
+                        ? assignment.linkUrls.length
+                        : 0
+                    }
+                  />
+
+                  <AssignmentAttachmentGallery files={assignmentFiles} />
                 </div>
+              </section>
 
-                <a
-                  href="#class-comments"
-                  className="mt-5 flex min-h-11 items-center gap-2 rounded-2xl bg-black/[0.025] px-4 py-3 text-sm font-medium text-blue-700 transition hover:bg-blue-50"
-                >
-                  <MessageSquare className="h-5 w-5" aria-hidden="true" />
-                  <span>เพิ่มความคิดเห็นในชั้นเรียน</span>
-                </a>
-
-                {assignment.description && (
-                  <div className="assignment-brief-panel mt-5 whitespace-pre-wrap rounded-[22px] p-4 text-[15px] leading-7">
-                    {assignment.description}
+              {Array.isArray(assignment.linkUrls) &&
+                assignment.linkUrls.length > 0 && (
+                  <div className="mt-4 space-y-3">
+                    {(assignment.linkUrls as string[]).map((href, index) => (
+                      <SafeExternalLinkButton
+                        key={`${href}-${index}`}
+                        href={href}
+                        className="block w-full truncate rounded-2xl border border-black/[0.08] bg-black/[0.025] px-4 py-3 text-left text-sm font-medium text-blue-700 shadow-lift transition hover:border-blue-500/30 hover:bg-black/[0.04] hover:no-underline"
+                      >
+                        {href}
+                      </SafeExternalLinkButton>
+                    ))}
                   </div>
                 )}
 
-                <AssignmentDetailSummary
-                  dueLabel={dueLabel}
-                  fullScore={
-                    assignment.isScored
-                      ? (assignment.scoreItem?.fullScore ?? null)
-                      : null
-                  }
-                  allowText={assignment.allowText}
-                  allowFile={assignment.allowFile}
-                  allowLink={assignment.allowLink}
-                  attachmentCount={assignmentFiles.length}
-                  linkCount={
-                    Array.isArray(assignment.linkUrls)
-                      ? assignment.linkUrls.length
-                      : 0
-                  }
+              <div className="mt-4">{privateThread}</div>
+              <section id="class-comments" className="mt-4 scroll-mt-20">
+                <CommentsThread
+                  ownerType="ASSIGNMENT"
+                  ownerId={assignmentId}
+                  courseOfferingId={courseId}
+                  scope="CLASS_WIDE"
+                  session={session}
+                  title="ความคิดเห็นในชั้นเรียน"
+                  emptyText="ยังไม่มีคอมเมนต์ใต้โพสต์นี้ — เป็นคนแรกเลย"
+                  variant="social"
                 />
+              </section>
+            </main>
 
-                <AssignmentAttachmentGallery files={assignmentFiles} />
+            <section className="fixed inset-x-0 bottom-0 z-40 max-h-[85svh] overflow-y-auto rounded-t-[30px] bg-white px-5 pb-6 pt-4 text-black shadow-[0_-20px_60px_rgba(15,23,42,0.16)] ring-1 ring-black/[0.05]">
+              <div className="mx-auto mb-6 h-1.5 w-14 rounded-full bg-black/18" />
+              <div className="mb-5 flex items-center justify-between gap-4">
+                <h2 className="text-2xl font-semibold tracking-normal">
+                  งานของคุณ
+                </h2>
+                <span className={`${status.tone} shrink-0`}>
+                  {status.label}
+                </span>
               </div>
-            </section>
 
-            {Array.isArray(assignment.linkUrls) &&
-              assignment.linkUrls.length > 0 && (
-                <div className="mt-4 space-y-3">
-                  {(assignment.linkUrls as string[]).map((href, index) => (
-                    <SafeExternalLinkButton
-                      key={`${href}-${index}`}
-                      href={href}
-                      className="block w-full truncate rounded-2xl border border-black/[0.08] bg-black/[0.025] px-4 py-3 text-left text-sm font-medium text-blue-700 shadow-lift transition hover:border-blue-500/30 hover:bg-black/[0.04] hover:no-underline"
-                    >
-                      {href}
-                    </SafeExternalLinkButton>
-                  ))}
+              {showGrade && grade && (
+                <div className="mb-4 rounded-2xl bg-blue-50 px-4 py-3 text-sm text-blue-700">
+                  คะแนนของคุณ:{" "}
+                  <span className="font-semibold text-blue-700">
+                    {grade.value}/{assignment.scoreItem?.fullScore}
+                  </span>
                 </div>
               )}
 
-            <div className="mt-4">{privateThread}</div>
-            <section id="class-comments" className="mt-4 scroll-mt-20">
-              <CommentsThread
-                ownerType="ASSIGNMENT"
-                ownerId={assignmentId}
-                courseOfferingId={courseId}
-                scope="CLASS_WIDE"
-                session={session}
-                title="ความคิดเห็นในชั้นเรียน"
-                emptyText="ยังไม่มีคอมเมนต์ใต้โพสต์นี้ — เป็นคนแรกเลย"
-                variant="social"
-              />
-            </section>
-          </main>
-
-          <section className="fixed inset-x-0 bottom-0 z-40 max-h-[85svh] overflow-y-auto rounded-t-[30px] bg-white px-5 pb-6 pt-4 text-black shadow-[0_-20px_60px_rgba(15,23,42,0.16)] ring-1 ring-black/[0.05]">
-            <div className="mx-auto mb-6 h-1.5 w-14 rounded-full bg-black/18" />
-            <div className="mb-5 flex items-center justify-between gap-4">
-              <h2 className="text-2xl font-semibold tracking-normal">
-                งานของคุณ
-              </h2>
-              <span className={`${status.tone} shrink-0`}>{status.label}</span>
-            </div>
-
-            {showGrade && grade && (
-              <div className="mb-4 rounded-2xl bg-blue-50 px-4 py-3 text-sm text-blue-700">
-                คะแนนของคุณ:{" "}
-                <span className="font-semibold text-blue-700">
-                  {grade.value}/{assignment.scoreItem?.fullScore}
-                </span>
-              </div>
-            )}
-
-            {assignment.submissionClosed ? (
-              <p className="rounded-2xl bg-red-50 px-4 py-3 text-sm text-red-700">
-                ครูปิดการส่งแล้ว
-              </p>
-            ) : submission ? (
-              <SubmitVersionForm
-                courseId={courseId}
-                assignmentId={assignmentId}
-                submissionId={submission.id}
-                allowText={assignment.allowText}
-                allowFile={assignment.allowFile}
-                allowLink={assignment.allowLink}
-                hasExistingCurrent={hasCurrentVersion}
-                startCollapsed
-                collapsedLabel={hasCurrentVersion ? "แก้ไขงาน" : "+  เพิ่มงาน"}
-                collapsedButtonClassName="w-full rounded-full bg-blue-500 px-6 py-3.5 text-center text-lg font-semibold text-white shadow-[0_12px_28px_rgba(10,132,255,0.22)] transition hover:bg-blue-600"
-              />
-            ) : null}
-
-            {canWithdrawSubmittedWork && submission && (
-              <div className="mt-3">
-                <WithdrawSubmissionButton
+              {assignment.submissionClosed ? (
+                <p className="rounded-2xl bg-red-50 px-4 py-3 text-sm text-red-700">
+                  ครูปิดการส่งแล้ว
+                </p>
+              ) : submission ? (
+                <SubmitVersionForm
                   courseId={courseId}
                   assignmentId={assignmentId}
                   submissionId={submission.id}
+                  allowText={assignment.allowText}
+                  allowFile={assignment.allowFile}
+                  allowLink={assignment.allowLink}
+                  hasExistingCurrent={hasCurrentVersion}
+                  startCollapsed
+                  collapsedLabel={
+                    hasCurrentVersion ? "แก้ไขงาน" : "+  เพิ่มงาน"
+                  }
+                  collapsedButtonClassName="w-full rounded-full bg-blue-500 px-6 py-3.5 text-center text-lg font-semibold text-white shadow-[0_12px_28px_rgba(10,132,255,0.22)] transition hover:bg-blue-600"
                 />
-              </div>
-            )}
-          </section>
-        </div>
-      </div>
+              ) : null}
 
-      <div className="hidden lg:block mx-auto max-w-7xl px-4 py-6 sm:px-6">
+              {canWithdrawSubmittedWork && submission && (
+                <div className="mt-3">
+                  <WithdrawSubmissionButton
+                    courseId={courseId}
+                    assignmentId={assignmentId}
+                    submissionId={submission.id}
+                  />
+                </div>
+              )}
+            </section>
+          </div>
+        </div>
+      )}
+      <div
+        className={`${archived ? "" : "hidden lg:block"} mx-auto max-w-7xl px-4 py-6 sm:px-6`}
+      >
         <Link
           href={`/student/courses/${courseId}/assignments`}
           className="inline-flex items-center gap-1 text-xs text-black/50 transition hover:text-black"
         >
           <ChevronLeft className="h-3 w-3" /> กลับไปยังรายการการบ้าน
         </Link>
+        {archived && <ArchiveNotice />}
 
         <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start">
           <main className="order-1 min-w-0 space-y-5 lg:order-none">
@@ -511,6 +554,7 @@ export default async function StudentAssignmentDetailPage({
             {privateThread}
 
             <CommentsThread
+              readOnly={archived}
               ownerType="ASSIGNMENT"
               ownerId={assignmentId}
               courseOfferingId={courseId}
@@ -526,9 +570,13 @@ export default async function StudentAssignmentDetailPage({
             <section className="card p-5">
               <div className="flex items-start justify-between gap-3">
                 <div>
-                  <h2 className="text-lg font-medium text-black">ส่งงาน</h2>
+                  <h2 className="text-lg font-medium text-black">
+                    {archived ? "งานของคุณ" : "ส่งงาน"}
+                  </h2>
                   <p className="mt-1 text-xs leading-5 text-black/50">
-                    {status.note}
+                    {archived
+                      ? "ไม่สามารถส่งงานหรือเปลี่ยนแปลงงานเดิมได้"
+                      : status.note}
                   </p>
                 </div>
                 {currentStatus === "RETURNED" ? (
@@ -557,35 +605,37 @@ export default async function StudentAssignmentDetailPage({
                 )}
               </div>
 
-              <div className="mt-4 space-y-3">
-                {assignment.submissionClosed ? (
-                  <p className="rounded-xl bg-red-50 px-3 py-2 text-xs text-red-700">
-                    ครูปิดการส่งแล้ว
-                  </p>
-                ) : submission ? (
-                  <SubmitVersionForm
-                    courseId={courseId}
-                    assignmentId={assignmentId}
-                    submissionId={submission.id}
-                    allowText={assignment.allowText}
-                    allowFile={assignment.allowFile}
-                    allowLink={assignment.allowLink}
-                    hasExistingCurrent={hasCurrentVersion}
-                  />
-                ) : (
-                  <p className="text-xs leading-5 text-black/50">
-                    รีเฟรชหน้านี้อีกครั้งเพื่อเริ่มส่งงาน
-                  </p>
-                )}
+              {!archived && (
+                <div className="mt-4 space-y-3">
+                  {assignment.submissionClosed ? (
+                    <p className="rounded-xl bg-red-50 px-3 py-2 text-xs text-red-700">
+                      ครูปิดการส่งแล้ว
+                    </p>
+                  ) : submission ? (
+                    <SubmitVersionForm
+                      courseId={courseId}
+                      assignmentId={assignmentId}
+                      submissionId={submission.id}
+                      allowText={assignment.allowText}
+                      allowFile={assignment.allowFile}
+                      allowLink={assignment.allowLink}
+                      hasExistingCurrent={hasCurrentVersion}
+                    />
+                  ) : (
+                    <p className="text-xs leading-5 text-black/50">
+                      รีเฟรชหน้านี้อีกครั้งเพื่อเริ่มส่งงาน
+                    </p>
+                  )}
 
-                {canWithdrawSubmittedWork && submission && (
-                  <WithdrawSubmissionButton
-                    courseId={courseId}
-                    assignmentId={assignmentId}
-                    submissionId={submission.id}
-                  />
-                )}
-              </div>
+                  {canWithdrawSubmittedWork && submission && (
+                    <WithdrawSubmissionButton
+                      courseId={courseId}
+                      assignmentId={assignmentId}
+                      submissionId={submission.id}
+                    />
+                  )}
+                </div>
+              )}
             </section>
 
             {submission && submission.versions.length > 0 && (
@@ -638,7 +688,7 @@ export default async function StudentAssignmentDetailPage({
                               <span className="badge badge-warn">ส่งสาย</span>
                             )}
                           </div>
-                          {!version.isCurrent && (
+                          {!archived && !version.isCurrent && (
                             <HideVersionButton
                               courseId={courseId}
                               assignmentId={assignmentId}
@@ -650,7 +700,7 @@ export default async function StudentAssignmentDetailPage({
                         </div>
                       </div>
                       {version.textContent && (
-                        <p className="mt-3 line-clamp-4 whitespace-pre-wrap text-xs leading-5 text-black/65">
+                        <p className="mt-3 break-words whitespace-pre-wrap text-xs leading-5 text-black/65">
                           {version.textContent}
                         </p>
                       )}
@@ -669,6 +719,15 @@ export default async function StudentAssignmentDetailPage({
                             ))}
                           </ul>
                         )}
+                      {archived && (
+                        <SubmissionFilePreview
+                          files={versionFiles.filter((f) =>
+                            jsonStringArray(version.fileAttachmentIds).includes(
+                              f.id
+                            )
+                          )}
+                        />
+                      )}
                     </li>
                   ))}
                 </ul>

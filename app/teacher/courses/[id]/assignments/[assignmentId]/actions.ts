@@ -7,6 +7,7 @@ import { db } from "@/lib/db/client";
 import { gradeSubmission, returnSubmission } from "@/lib/assignment/submission";
 import { getRequestMeta } from "@/lib/utils/request";
 import { HttpError, ValidationError } from "@/lib/errors";
+import { courseWriteError } from "@/lib/course/require-active";
 
 /**
  * Server Actions — Assignment detail page (Phase 6 · P6-5b) +
@@ -114,7 +115,8 @@ export async function gradeSubmissionAction(
     );
   } catch (err) {
     if (err instanceof ValidationError) return { fieldErrors: err.errors };
-    if (err instanceof HttpError) return { error: err.message };
+    if (err instanceof HttpError)
+      return { error: courseWriteError(err.message) };
     throw err;
   }
 
@@ -154,7 +156,8 @@ export async function returnAndAdvanceAction(
     );
   } catch (err) {
     if (err instanceof ValidationError) return { fieldErrors: err.errors };
-    if (err instanceof HttpError) return { error: err.message };
+    if (err instanceof HttpError)
+      return { error: courseWriteError(err.message) };
     throw err;
   }
 
@@ -221,7 +224,8 @@ export async function quickGradeAndAdvanceAction(
     );
   } catch (err) {
     if (err instanceof ValidationError) return { fieldErrors: err.errors };
-    if (err instanceof HttpError) return { error: err.message };
+    if (err instanceof HttpError)
+      return { error: courseWriteError(err.message) };
     throw err;
   }
 
@@ -265,7 +269,8 @@ export async function returnSubmissionAction(
     );
   } catch (err) {
     if (err instanceof ValidationError) return { fieldErrors: err.errors };
-    if (err instanceof HttpError) return { error: err.message };
+    if (err instanceof HttpError)
+      return { error: courseWriteError(err.message) };
     throw err;
   }
 
