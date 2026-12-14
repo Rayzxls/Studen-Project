@@ -18,9 +18,13 @@ export const dynamic = "force-dynamic";
 
 interface PageProps {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ edit?: string | string[] }>;
 }
 
-export default async function CourseSettingsPage({ params }: PageProps) {
+export default async function CourseSettingsPage({
+  params,
+  searchParams,
+}: PageProps) {
   let session;
   try {
     session = await requireRole(["TEACHER"]);
@@ -28,7 +32,7 @@ export default async function CourseSettingsPage({ params }: PageProps) {
     redirect("/dashboard");
   }
 
-  const { id } = await params;
+  const [{ id }, { edit }] = await Promise.all([params, searchParams]);
   const [course, slots] = await Promise.all([
     getCourseOfferingForTeacher(id, session.user.id),
     listTimetableSlots(id),
@@ -67,7 +71,11 @@ export default async function CourseSettingsPage({ params }: PageProps) {
       tabs={teacherCourseTabs(id)}
     >
       <div className="space-y-4">
-        <details className="card p-5">
+        <details
+          id="course-details"
+          open={edit === "1"}
+          className="card scroll-mt-24 p-5"
+        >
           <summary className="cursor-pointer font-medium text-ink">
             แก้ไขข้อมูลรายวิชา
           </summary>

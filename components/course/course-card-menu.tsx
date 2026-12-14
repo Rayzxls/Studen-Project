@@ -3,8 +3,9 @@
 import { useEffect, useRef, useState } from "react";
 import { useActionState } from "react";
 import { useFormStatus } from "react-dom";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Archive, LogOut, MoreHorizontal, X } from "lucide-react";
+import { Archive, LogOut, MoreHorizontal, Pencil, X } from "lucide-react";
 import {
   leaveCourseAction,
   type LeaveCourseState,
@@ -152,6 +153,17 @@ function CourseCardMenuShell({
           role="menu"
           className="absolute right-0 top-11 z-30 w-44 rounded-2xl bg-white p-1.5 shadow-[0_18px_44px_rgba(15,23,42,0.18)] ring-1 ring-black/[0.08]"
         >
+          {role === "teacher" && (
+            <Link
+              href={`/teacher/courses/${courseId}/settings?edit=1#course-details`}
+              role="menuitem"
+              onClick={() => setMenuOpen(false)}
+              className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm font-medium text-blue-700 transition hover:bg-blue-50"
+            >
+              <Pencil className="h-4 w-4" aria-hidden="true" />
+              แก้ไขรายวิชา
+            </Link>
+          )}
           <button
             type="button"
             role="menuitem"
