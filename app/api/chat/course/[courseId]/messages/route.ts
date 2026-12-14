@@ -8,6 +8,7 @@ import {
 } from "@/lib/chat/course-channel";
 import { errorResponse, TooManyRequests, ValidationError } from "@/lib/errors";
 import { sendCourseChatPush } from "@/lib/notification/push";
+import { chatVisibilityChanges } from "@/lib/chat/moderation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -30,9 +31,16 @@ export async function GET(request: Request, { params }: RouteProps) {
       ctx: { actorUserId: session.user.id },
     });
 
-    return NextResponse.json(result, {
-      headers: { "Cache-Control": "no-store" },
-    });
+    const changes = await chatVisibilityChanges(
+      result.conversationId,
+      request.headers.get("X-Chat-State")
+    );
+    return NextResponse.json(
+      { ...result, changes },
+      {
+        headers: { "Cache-Control": "no-store" },
+      }
+    );
   } catch (error) {
     const { status, body } = errorResponse(error);
     return NextResponse.json(body, { status });

@@ -29,6 +29,7 @@ export type CourseChannelMessage = {
 type MessagesResponse = {
   conversationId: string | null;
   messages: CourseChannelMessage[];
+  changes?: Pick<CourseChannelMessage, "id" | "body" | "deleted">[];
 };
 
 const POLL_INTERVAL_MS = 5_000;
@@ -65,36 +66,72 @@ export function CourseChannel({
   const [blockedByMe, setBlockedByMe] = useState(initialBlockedByMe);
   const [changingBlock, setChangingBlock] = useState(false);
   const lastMessageIdRef = useRef(initialMessages.at(-1)?.id);
+  const loaded = useRef(initialMessages);
+  const historyOffset = useRef(0);
+  const polling = useRef(false);
+  useEffect(() => {
+    loaded.current = messages;
+  }, [messages]);
   const endRef = useRef<HTMLDivElement>(null);
   const messagesEndpoint =
     endpoint ?? `/api/chat/course/${encodeURIComponent(courseId)}/messages`;
 
-  const mergeMessages = useCallback((incoming: CourseChannelMessage[]) => {
-    if (incoming.length === 0) return;
-    setMessages((current) => {
-      const seen = new Set(current.map((message) => message.id));
-      return [
-        ...current,
-        ...incoming.filter((message) => !seen.has(message.id)),
-      ];
-    });
-    lastMessageIdRef.current = incoming.at(-1)?.id ?? lastMessageIdRef.current;
-  }, []);
+  const mergeMessages = useCallback(
+    (
+      incoming: CourseChannelMessage[],
+      changes: MessagesResponse["changes"] = []
+    ) => {
+      if (!incoming.length && !changes.length) return;
+      setMessages((current) => {
+        const seen = new Set(current.map((message) => message.id));
+        const updates = new Map(changes.map((change) => [change.id, change]));
+        return [
+          ...current.map((message) => {
+            const update = updates.get(message.id);
+            return update ? { ...message, ...update } : message;
+          }),
+          ...incoming.filter((message) => !seen.has(message.id)),
+        ];
+      });
+      lastMessageIdRef.current =
+        incoming.at(-1)?.id ?? lastMessageIdRef.current;
+    },
+    []
+  );
 
   const poll = useCallback(async () => {
-    if (document.visibilityState !== "visible" || !document.hasFocus()) return;
+    if (
+      polling.current ||
+      document.visibilityState !== "visible" ||
+      !document.hasFocus()
+    )
+      return;
+    polling.current = true;
     const after = lastMessageIdRef.current;
     const query = after ? `?after=${encodeURIComponent(after)}` : "";
+    // Always recheck the latest 50. Rotate through older loaded rows in
+    // bounded batches without sending message bodies or moving the cursor.
+    const rows = loaded.current;
+    const boundary = Math.max(0, rows.length - 50);
+    const start = historyOffset.current;
+    const end = Math.min(start + 50, boundary);
+    const state = [...rows.slice(start, end), ...rows.slice(boundary)]
+      .map((message) => (message.deleted ? "-" : "") + message.id)
+      .join(",");
     try {
       const response = await fetch(`${messagesEndpoint}${query}`, {
         cache: "no-store",
+        headers: { "X-Chat-State": state },
       });
       if (!response.ok) throw new Error("poll_failed");
       const result = (await response.json()) as MessagesResponse;
-      mergeMessages(result.messages);
+      mergeMessages(result.messages, result.changes);
+      historyOffset.current = end >= boundary ? 0 : end;
       setError(null);
     } catch {
       setError("เชื่อมต่อแชตไม่ได้ชั่วคราว ระบบจะลองใหม่อัตโนมัติ");
+    } finally {
+      polling.current = false;
     }
   }, [mergeMessages, messagesEndpoint]);
 

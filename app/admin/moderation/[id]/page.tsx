@@ -9,6 +9,7 @@ import type { FeedAttachment } from "@/lib/feed/aggregator";
 import { moderationEvidenceFileIds } from "@/lib/moderation/evidence";
 import { moderationCenterEnabled } from "@/lib/moderation/feature-flags";
 import { getModerationCaseDetail } from "@/lib/moderation/queries";
+import { restrictionLabel, targetTypeLabel } from "@/lib/moderation/labels";
 
 export const dynamic = "force-dynamic";
 
@@ -46,7 +47,7 @@ export default async function ModerationCasePage({
             </span>
             <div className="min-w-0">
               <p className="text-xs font-medium text-blue-700">
-                {item.targetType}
+                {targetTypeLabel(item.targetType)}
               </p>
               <h1 className="mt-1 text-xl font-semibold text-black sm:text-2xl">
                 {item.targetLabel}
@@ -62,9 +63,7 @@ export default async function ModerationCasePage({
         </div>
         {item.restrictionKind && (
           <div className="mt-4 rounded-lg bg-orange-50 p-3 text-sm text-orange-700">
-            {item.restrictionKind === "HIDDEN"
-              ? "เนื้อหาถูกซ่อนชั่วคราว"
-              : "ไฟล์ถูกกักชั่วคราว"}
+            {restrictionLabel(item.status, item.restrictionKind)}
             {item.restrictedReason ? ` · ${item.restrictedReason}` : ""}
           </div>
         )}

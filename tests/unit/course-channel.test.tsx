@@ -107,7 +107,7 @@ describe("CourseChannel", () => {
     await vi.advanceTimersByTimeAsync(5_000);
     expect(fetchMock).toHaveBeenCalledWith(
       "/api/chat/course/course-1/messages?after=m1",
-      { cache: "no-store" }
+      { cache: "no-store", headers: { "X-Chat-State": "m1" } }
     );
 
     Object.defineProperty(document, "visibilityState", {
@@ -117,6 +117,54 @@ describe("CourseChannel", () => {
     await vi.advanceTimersByTimeAsync(5_000);
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
+
+  it.each([undefined, "/api/chat/conversations/direct-1/messages"])(
+    "hides and restores an older message without losing a draft or duplicating its neighbor (%s)",
+    async (endpoint) => {
+      const neighbor = { ...TEACHER_MESSAGE, id: "m2", body: "ข้อความถัดไป" };
+      const fetchMock = vi.mocked(fetch);
+      const poll = (deleted: boolean) => {
+        fetchMock.mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({
+            messages: [],
+            changes: [
+              {
+                id: "m1",
+                deleted,
+                body: deleted ? null : TEACHER_MESSAGE.body,
+              },
+            ],
+          }),
+        } as Response);
+        fireEvent.focus(window);
+      };
+      render(
+        <CourseChannel
+          courseId="course-1"
+          endpoint={endpoint}
+          currentUserId="student-1"
+          initialMessages={[TEACHER_MESSAGE, neighbor]}
+          reportingEnabled
+        />
+      );
+      const input = screen.getByLabelText("พิมพ์ข้อความ");
+      fireEvent.change(input, { target: { value: "กำลังพิมพ์" } });
+      poll(true);
+      expect(await screen.findByText("ข้อความนี้ถูกนำออกแล้ว")).toBeVisible();
+      expect(screen.queryByText(TEACHER_MESSAGE.body!)).toBeNull();
+      expect(screen.getAllByTitle("รายงานเนื้อหา")).toHaveLength(1);
+      poll(false);
+      expect(await screen.findByText(TEACHER_MESSAGE.body!)).toBeVisible();
+      expect(screen.getAllByTitle("รายงานเนื้อหา")).toHaveLength(2);
+      expect(fetchMock).toHaveBeenLastCalledWith(
+        (endpoint ?? "/api/chat/course/course-1/messages") + "?after=m2",
+        expect.objectContaining({ headers: { "X-Chat-State": "-m1,m2" } })
+      );
+      expect(screen.getAllByText(neighbor.body)).toHaveLength(1);
+      expect(input).toHaveValue("กำลังพิมพ์");
+    }
+  );
 
   it("shows an archived channel as read-only", () => {
     render(

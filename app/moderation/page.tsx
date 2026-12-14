@@ -6,6 +6,7 @@ import { AppealForm } from "@/components/moderation/appeal-form";
 import { requireAuth } from "@/lib/auth/guards";
 import { moderationCenterEnabled } from "@/lib/moderation/feature-flags";
 import { getOwnedModerationCases } from "@/lib/moderation/queries";
+import { restrictionLabel, targetTypeLabel } from "@/lib/moderation/labels";
 
 export const dynamic = "force-dynamic";
 
@@ -69,7 +70,7 @@ export default async function MyModerationPage() {
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                     <div className="min-w-0">
                       <p className="text-xs font-medium text-blue-700">
-                        {targetLabel(item.targetType)}
+                        {targetTypeLabel(item.targetType)}
                       </p>
                       <h2 className="mt-1 truncate text-lg font-semibold text-black">
                         {item.targetLabel}
@@ -85,7 +86,7 @@ export default async function MyModerationPage() {
 
                   {item.restrictionKind && (
                     <p className="mt-4 rounded-lg bg-orange-50 p-3 text-sm text-orange-700">
-                      เนื้อหานี้ถูกจำกัดการแสดงผลชั่วคราวระหว่างการตรวจสอบ
+                      {restrictionLabel(item.status, item.restrictionKind)}
                     </p>
                   )}
                   {item.userMessage && (
@@ -140,20 +141,5 @@ function statusLabel(status: string): string {
         DISMISSED: "ไม่พบการละเมิด",
       } as Record<string, string>
     )[status] ?? status
-  );
-}
-
-function targetLabel(type: string): string {
-  return (
-    (
-      {
-        COMMENT: "ความคิดเห็น",
-        ANNOUNCEMENT: "ประกาศ",
-        MATERIAL: "เอกสาร",
-        ASSIGNMENT: "การบ้าน",
-        FILE_ATTACHMENT: "ไฟล์แนบ",
-        PROFILE_IMAGE: "รูปโปรไฟล์",
-      } as Record<string, string>
-    )[type] ?? type
   );
 }
