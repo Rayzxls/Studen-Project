@@ -39,7 +39,7 @@ export async function GET(req: Request, { params }: RouteProps) {
     if (!file) throw new NotFound("file_not_found");
 
     const session = await requireAuth();
-    await assertCanReadFile(file.ownerType, file.ownerId, session.user);
+    await assertCanReadFile(file, session.user);
     const restriction = await getModerationRestriction(
       "FILE_ATTACHMENT",
       file.id
@@ -80,8 +80,11 @@ export async function GET(req: Request, { params }: RouteProps) {
 }
 
 async function assertCanReadFile(
-  ownerType: FileOwnerTypeLiteral,
-  ownerId: string,
+  { id, ownerType, ownerId }: {
+    id: string;
+    ownerType: FileOwnerTypeLiteral;
+    ownerId: string;
+  },
   actor: { id: string; role: "ADMIN" | "TEACHER" | "STUDENT" }
 ): Promise<void> {
   if (ownerType === "SUBMISSION") {
@@ -92,6 +95,7 @@ async function assertCanReadFile(
     const row = await db.assignment.findUnique({
       where: { id: ownerId, cancelledAt: null, deletedAt: null },
       select: {
+        fileAttachmentIds: true,
         courseOfferingId: true,
         publishAt: true,
         draftedAt: true,
@@ -108,7 +112,14 @@ async function assertCanReadFile(
     await assertCanReadCourseFile(
       row.courseOfferingId,
       row.course.teacherId,
-      actor
+      actor,
+      {
+        assignmentId: ownerId,
+        publishAt: row.publishAt,
+        attached:
+          Array.isArray(row.fileAttachmentIds) &&
+          row.fileAttachmentIds.includes(id),
+      }
     );
     return;
   }
@@ -272,7 +283,8 @@ function assertPublishedForReader(
 async function assertCanReadCourseFile(
   courseOfferingId: string,
   teacherId: string,
-  actor: { id: string; role: "ADMIN" | "TEACHER" | "STUDENT" }
+  actor: { id: string; role: "ADMIN" | "TEACHER" | "STUDENT" },
+  worksheet?: { assignmentId: string; publishAt: Date | null; attached: boolean }
 ): Promise<void> {
   if (actor.role === "ADMIN") return;
   if (actor.role === "TEACHER" && actor.id === teacherId) return;
@@ -286,12 +298,20 @@ async function assertCanReadCourseFile(
       },
       select: { removedAt: true, course: { select: { archivedAt: true } } },
     });
+    if (enrollment?.removedAt !== null) throw new Forbidden();
+    const { archivedAt } = enrollment.course;
+    if (!archivedAt) return;
+
+    // Only assignment history is readable, frozen at the course's archive time.
+    if (!worksheet) throw new Forbidden();
     if (
-      enrollment?.removedAt === null &&
-      enrollment.course.archivedAt === null
+      !worksheet.attached ||
+      !isPublished(worksheet, archivedAt) ||
+      (await getModerationRestriction("ASSIGNMENT", worksheet.assignmentId))
     ) {
-      return;
+      throw new NotFound("assignment_not_found");
     }
+    return;
   }
   throw new Forbidden();
 }
