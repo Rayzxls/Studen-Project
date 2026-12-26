@@ -13,6 +13,7 @@ const INITIAL_STATE: CreateScoreItemState = {};
 
 type Props = {
   courseId: string;
+  remaining: number;
 };
 
 /**
@@ -20,7 +21,7 @@ type Props = {
  * scoring uses `fullScore` directly as the per-item influence weight in the
  * course grade. Σ is informational only on the parent page (no publish gate).
  */
-export function CreateScoreItemForm({ courseId }: Props) {
+export function CreateScoreItemForm({ courseId, remaining }: Props) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [name, setName] = useState("");
   const [fullScore, setFullScore] = useState("10");
@@ -30,7 +31,10 @@ export function CreateScoreItemForm({ courseId }: Props) {
     INITIAL_STATE
   );
 
-  const open = () => dialogRef.current?.showModal();
+  const open = () => {
+    setFullScore(String(Math.min(10, remaining)));
+    dialogRef.current?.showModal();
+  };
   const close = () => dialogRef.current?.close();
 
   // Pattern 7 — defer close after action success.
@@ -49,7 +53,12 @@ export function CreateScoreItemForm({ courseId }: Props) {
 
   return (
     <>
-      <button type="button" onClick={open} className="btn-primary btn-sm">
+      <button
+        type="button"
+        onClick={open}
+        disabled={!remaining}
+        className="btn-primary btn-sm disabled:opacity-50"
+      >
         <Plus className="mr-1 inline h-4 w-4" />
         เพิ่มรายการคะแนน
       </button>
@@ -73,8 +82,8 @@ export function CreateScoreItemForm({ courseId }: Props) {
                 เพิ่มรายการคะแนน
               </h2>
               <p className="mt-1 text-sm text-black/60">
-                ตั้งชื่อ + ใส่คะแนนเต็ม —
-                คะแนนเต็มที่สูงกว่าจะมีอิทธิพลต่อเกรดมากกว่าโดยอัตโนมัติ
+                เพิ่มได้อีก {remaining} คะแนน จากคะแนนเต็มทั้งวิชา 100 คะแนน
+                รวมรายการร่าง
               </p>
             </div>
             <button
@@ -123,6 +132,7 @@ export function CreateScoreItemForm({ courseId }: Props) {
               <input
                 type="number"
                 id="fullScore"
+                max={remaining}
                 name="fullScore"
                 required
                 min={1}

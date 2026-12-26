@@ -1,4 +1,5 @@
 "use client";
+import { ArchiveGradeWarning } from "./archive-course-dialog";
 
 import { useEffect, useRef, useState } from "react";
 import { useActionState } from "react";
@@ -180,6 +181,7 @@ function CourseCardMenuShell({
       ) : null}
 
       <dialog
+        onClose={() => dialogRef.current?.querySelector("form")?.reset()}
         ref={dialogRef}
         className="fixed inset-0 m-auto h-fit w-[calc(100%-2rem)] max-w-md rounded-2xl bg-white p-0 shadow-lift backdrop:bg-black/40 backdrop:backdrop-blur-sm"
         onClick={(e) => {
@@ -244,6 +246,11 @@ function CourseCardMenuShell({
                 {trimmedLen}/{REASON_MAX}
               </span>
             </div>
+            {role === "teacher" && (
+              <ArchiveGradeWarning
+                version={teacherState.fieldErrors?.gradeVersion}
+              />
+            )}
             {state.fieldErrors?.reason && (
               <p className="mt-1 text-xs text-red-700">
                 {state.fieldErrors.reason}

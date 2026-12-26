@@ -10,6 +10,7 @@ type Props = {
   scoreItemId: string;
   name: string;
   fullScore: number;
+  remaining: number;
   published: boolean;
 };
 
@@ -51,6 +52,7 @@ function EditForm({
   scoreItemId,
   name,
   fullScore,
+  remaining,
   published,
   close,
 }: Props & { close: () => void }) {
@@ -77,14 +79,14 @@ function EditForm({
         />
       </label>
       <label className="block text-sm">
-        คะแนนเต็ม
+        คะแนนเต็ม (รายการนี้ได้สูงสุด {fullScore + remaining} คะแนน)
         <input
           className="input mt-1"
           name="fullScore"
           type="number"
           min={1}
           step={1}
-          max={2147483647}
+          max={fullScore + remaining}
           value={points}
           onChange={(e) => setPoints(e.target.value)}
           required

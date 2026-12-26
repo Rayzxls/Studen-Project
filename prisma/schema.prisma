@@ -62,6 +62,8 @@ enum ThemeMode {
 }
 
 model User {
+  gradeRevisions GradeRevision[]
+  gradeNotices GradeNoticeOutbox[]
   id                   String        @id @default(cuid())
   role                 Role
   identifier           String        @unique // canonical sign-in identifier
@@ -463,6 +465,8 @@ model AuditLog {
 // ═══════════════════════════════════════════════════════════
 
 model CourseOffering {
+  gradeLegacyImport GradeLegacyImport?
+  gradeRevisions GradeRevision[]
   id        String  @id @default(cuid())
   teacherId String
   teacher   Teacher @relation(fields: [teacherId], references: [userId], onDelete: Restrict)
@@ -509,6 +513,8 @@ model CourseOffering {
 }
 
 model Enrollment {
+  gradeEvidence GradeReview[]
+  gradeResults GradeResult[]
   id               String         @id @default(cuid())
   studentId        String
   student          Student        @relation(fields: [studentId], references: [userId], onDelete: Cascade)
@@ -1459,6 +1465,9 @@ model RateLimitBucket {
 // ═══════════════════════════════════════════════════════════
 
 enum NotificationKind {
+  GRADE_PUBLISHED
+  GRADE_CHANGED
+  GRADE_WITHDRAWN
   // Broadcast — 1 row per active enrollment
   SCORE_ITEM_PUBLISHED
   ASSIGNMENT_POSTED
@@ -1482,6 +1491,7 @@ enum NotificationKind {
 }
 
 enum NotifEntityType {
+  GRADE_REVISION
   SCORE_ITEM
   ASSIGNMENT
   MATERIAL
@@ -1492,6 +1502,78 @@ enum NotifEntityType {
   QUIZ
   SESSION // for MEETING_ROOM_OPENED — the period whose room was opened
   CHAT_CONVERSATION
+}
+
+model GradeRevision {
+  review GradeReview?
+  id String @id @default(cuid())
+  courseOfferingId String
+  course CourseOffering @relation(fields:[courseOfferingId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  version Int
+  writeTxn String @default(dbgenerated("(pg_current_xact_id())::text"))
+  requestId String @unique
+  event String
+  state String
+  mode String
+  bounds Int[]
+  rounding String
+  restoredVersion Int?
+  restoredFrom GradeRevision? @relation("Restores",fields:[courseOfferingId,restoredVersion],references:[courseOfferingId,version],onDelete:NoAction,onUpdate:NoAction)
+  restores GradeRevision[] @relation("Restores")
+  actorId String?
+  actor User? @relation(fields:[actorId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  reason String?
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  publishedAt DateTime? @db.Timestamptz(3)
+  sourceItems Json
+  acknowledgedDrafts Boolean @default(false)
+  results GradeResult[]
+  notices GradeNoticeOutbox[]
+  @@unique([courseOfferingId,version])
+  @@unique([id,courseOfferingId])
+}
+
+model GradeLegacyImport {
+  courseOfferingId String @id
+  course CourseOffering @relation(fields:[courseOfferingId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  digest String
+  snapshot Json
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+}
+
+model GradeReview {
+  revisionId String @id
+  revision GradeRevision @relation(fields:[revisionId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  digest String
+  resolved String[]
+  evidenceFor String?
+  enrollment Enrollment? @relation(fields:[evidenceFor],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  evidence Bytes?
+}
+
+model GradeResult {
+  revisionId String
+  courseOfferingId String
+  enrollmentId String
+  revision GradeRevision @relation(fields:[revisionId,courseOfferingId],references:[id,courseOfferingId],onDelete:NoAction,onUpdate:NoAction)
+  enrollment Enrollment @relation(fields:[enrollmentId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  earned BigInt
+  possible BigInt
+  grade Decimal @db.Decimal(2,1)
+  marks Json
+  @@id([revisionId,enrollmentId])
+  @@index([enrollmentId,revisionId],map:"GradeResult_history")
+}
+
+model GradeNoticeOutbox {
+  revisionId String
+  recipientId String
+  kind String
+  processedAt DateTime? @db.Timestamptz(3)
+  revision GradeRevision @relation(fields:[revisionId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  recipient User @relation(fields:[recipientId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  @@id([revisionId,recipientId])
+  @@index([processedAt,revisionId],map:"GradeNotice_pending")
 }
 
 model Notification {

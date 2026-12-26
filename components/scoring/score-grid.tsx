@@ -14,6 +14,7 @@ const REASON_MIN = 5;
 const REASON_MAX = 500;
 
 export type ScoreGridRow = {
+  version: string;
   enrollmentId: string;
   removed: boolean;
   studentName: string;
@@ -45,13 +46,30 @@ type Props = {
  * Empty cells (value === "") are SKIPPED at submit — they don't upsert
  * the row to 0. To set a real zero, the teacher types "0".
  */
-export function ScoreGrid({
+export function ScoreGrid(props: Props) {
+  const [state, formAction] = useActionState(
+    submitScoreGridAction,
+    INITIAL_STATE
+  );
+  return (
+    <ScoreGridEditor
+      key={JSON.stringify(props.rows.map((r) => [r.enrollmentId, r.version]))}
+      {...props}
+      state={state}
+      formAction={formAction}
+    />
+  );
+}
+
+function ScoreGridEditor({
+  state,
+  formAction,
   courseId,
   scoreItemId,
   fullScore,
   isPublished,
   rows,
-}: Props) {
+}: Props & { state: SubmitGridState; formAction: (data: FormData) => void }) {
   const [values, setValues] = useState<Record<string, string>>(() =>
     Object.fromEntries(
       rows.map((r) => [
@@ -64,10 +82,6 @@ export function ScoreGrid({
     Object.fromEntries(rows.map((r) => [r.enrollmentId, r.initialNote ?? ""]))
   );
   const [reason, setReason] = useState("");
-  const [state, formAction] = useActionState(
-    submitScoreGridAction,
-    INITIAL_STATE
-  );
 
   const hasUnsavedChange = useMemo(() => {
     for (const r of rows) {
@@ -150,9 +164,20 @@ export function ScoreGrid({
           Empty value → don't emit the hidden field (skip semantic). */}
       {rows.map((r) => {
         const v = values[r.enrollmentId] ?? "";
-        if (v === "") return null;
+        if (
+          r.removed ||
+          v === "" ||
+          (Number(v) === r.initialValue &&
+            (notes[r.enrollmentId] ?? "") === (r.initialNote ?? ""))
+        )
+          return null;
         return (
           <div key={`hidden_${r.enrollmentId}`}>
+            <input
+              type="hidden"
+              name={`version_${r.enrollmentId}`}
+              value={r.version}
+            />
             <input type="hidden" name={`value_${r.enrollmentId}`} value={v} />
             {notes[r.enrollmentId] ? (
               <input

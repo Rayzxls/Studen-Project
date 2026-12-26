@@ -24,6 +24,8 @@ export function GradeSubmissionDialog({
   submissionId,
   studentName,
   currentValue,
+  version,
+  currentNote,
   fullScore,
   isScored,
   isScoreItemPublished,
@@ -34,6 +36,8 @@ export function GradeSubmissionDialog({
   submissionId: string;
   studentName: string;
   currentValue: number | null;
+  version: string;
+  currentNote: string | null;
   fullScore: number | null; // null when Assignment is ungraded
   isScored: boolean;
   isScoreItemPublished: boolean;
@@ -69,7 +73,8 @@ export function GradeSubmissionDialog({
         ref={dialogRef}
         className="fixed inset-0 m-auto h-fit w-[calc(100%-2rem)] max-w-md rounded-2xl border border-black/10 bg-white p-0 shadow-soft backdrop:bg-black/40"
       >
-        <form action={formAction} className="p-6">
+        <form key={version} action={formAction} className="p-6">
+          <input type="hidden" name="version" value={version} />
           <input type="hidden" name="courseId" value={courseId} />
           <input type="hidden" name="assignmentId" value={assignmentId} />
           <input type="hidden" name="submissionId" value={submissionId} />
@@ -117,6 +122,7 @@ export function GradeSubmissionDialog({
                   <input
                     type="text"
                     name="note"
+                    defaultValue={currentNote ?? ""}
                     maxLength={200}
                     className="input mt-1"
                     placeholder="ครูเห็นเอง · ไม่แสดงให้นักเรียน"

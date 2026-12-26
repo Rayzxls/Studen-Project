@@ -171,13 +171,14 @@ export function CreateAssignmentDialog({ courseId }: { courseId: string }) {
                 <input
                   type="number"
                   name="fullScore"
+                  max={100}
                   min={1}
                   step={1}
                   className="input mt-1"
                   placeholder="10"
                 />
                 <p className="mt-1 text-xs text-black/50">
-                  คะแนนเต็มที่สูงกว่า = อิทธิพลในเกรดวิชามากกว่าโดยอัตโนมัติ
+                  คะแนนเต็มรวมทั้งวิชาไม่เกิน 100 คะแนน นับรวมฉบับร่างด้วย
                   (ADR-0024)
                 </p>
                 {state.fieldErrors?.fullScore && (

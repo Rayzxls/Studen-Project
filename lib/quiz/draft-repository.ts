@@ -2,6 +2,7 @@ import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db/client";
 import { Conflict, Forbidden, NotFound, ValidationError } from "@/lib/errors";
 import { TX_OPTS } from "@/lib/assignment/constants";
+import { lockScoreBudget, checkScoreBudget } from "@/lib/scoring/course-budget";
 import type {
   QuizDraftReplace,
   QuizDraftRepository,
@@ -14,6 +15,14 @@ export const prismaQuizDraftRepository: QuizDraftRepository = {
       await assertWritableLesson(tx, command);
       await assertOwnedAttachments(tx, command);
 
+      if (command.draft.mode === "SCORED") {
+        await lockScoreBudget(tx, command.draft.courseOfferingId);
+        await checkScoreBudget(
+          tx,
+          command.draft.courseOfferingId,
+          command.totalPoints
+        );
+      }
       const last = await tx.quiz.findFirst({
         where: { lessonId: command.draft.lessonId, archivedAt: null },
         orderBy: [{ position: "desc" }, { createdAt: "desc" }],
@@ -48,6 +57,7 @@ export const prismaQuizDraftRepository: QuizDraftRepository = {
 
   async replaceDraft(command) {
     return db.$transaction(async (tx) => {
+      await lockScoreBudget(tx, command.draft.courseOfferingId);
       const current = await tx.quiz.findUnique({
         where: { id: command.quizId },
         select: {
@@ -62,6 +72,7 @@ export const prismaQuizDraftRepository: QuizDraftRepository = {
           scoreItem: {
             select: {
               id: true,
+              fullScore: true,
               publishedAt: true,
               _count: { select: { entries: true } },
             },
@@ -89,6 +100,12 @@ export const prismaQuizDraftRepository: QuizDraftRepository = {
 
       let scoreItemId = current.scoreItemId;
       if (command.draft.mode === "SCORED") {
+        await checkScoreBudget(
+          tx,
+          current.courseOfferingId,
+          command.totalPoints,
+          current.scoreItem?.fullScore
+        );
         if (current.scoreItem) {
           assertScoreItemEditable(current.scoreItem);
           await tx.scoreItem.update({

@@ -14,11 +14,16 @@ const REASON_MAX = 500;
 const INITIAL_STATE: ArchiveCourseState = {};
 
 type Props = {
+  gradeVersion?: string;
   courseId: string;
   courseName: string;
 };
 
-export function ArchiveCourseDialog({ courseId, courseName }: Props) {
+export function ArchiveCourseDialog({
+  courseId,
+  courseName,
+  gradeVersion,
+}: Props) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [reason, setReason] = useState("");
   // A successful archive redirects from the server, so there is no success
@@ -63,6 +68,7 @@ export function ArchiveCourseDialog({ courseId, courseName }: Props) {
       </div>
 
       <dialog
+        onClose={() => dialogRef.current?.querySelector("form")?.reset()}
         ref={dialogRef}
         className="fixed inset-0 m-auto h-fit w-[calc(100%-2rem)] max-w-md rounded-2xl bg-white p-0 shadow-lift backdrop:bg-black/40 backdrop:backdrop-blur-sm"
         onClick={(e) => {
@@ -141,6 +147,9 @@ export function ArchiveCourseDialog({ courseId, courseName }: Props) {
             </p>
           )}
 
+          <ArchiveGradeWarning
+            version={state.fieldErrors?.gradeVersion ?? gradeVersion}
+          />
           <div className="mt-6 flex justify-end gap-2">
             <button
               type="button"
@@ -154,6 +163,28 @@ export function ArchiveCourseDialog({ courseId, courseName }: Props) {
         </form>
       </dialog>
     </div>
+  );
+}
+
+export function ArchiveGradeWarning({ version }: { version?: string }) {
+  if (!version) return null;
+  return (
+    <label
+      key={version}
+      className="mt-3 flex gap-3 rounded-xl bg-orange-50 p-3 text-sm text-orange-700"
+    >
+      <input
+        type="checkbox"
+        required
+        name="acknowledgedVersion"
+        value={version}
+      />
+      <span>
+        <strong className="block">ยังไม่ได้ประกาศเกรด</strong>
+        รับทราบว่าเมื่อปิดวิชาแล้วจะไม่สามารถประกาศเกรดได้ หากต้องการประกาศ
+        ให้กลับไปที่คะแนน → จัดการเกรดก่อน
+      </span>
+    </label>
   );
 }
 

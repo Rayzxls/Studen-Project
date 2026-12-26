@@ -55,6 +55,15 @@ export function scoreTotal(
   items: readonly ScoreItemForCalculation[],
   entries: readonly ScoreEntryForCalculation[]
 ): number | null {
+  const { earned, possible } = publishedTotals(items, entries);
+  return possible === 0 ? null : (earned / possible) * 100;
+}
+
+/** Keep the exact fraction for publication, without changing legacy reward math. */
+export function publishedTotals(
+  items: readonly ScoreItemForCalculation[],
+  entries: readonly ScoreEntryForCalculation[]
+) {
   const entryByItem = new Map<string, number>();
   for (const e of entries) entryByItem.set(e.scoreItemId, e.value);
 
@@ -68,8 +77,7 @@ export function scoreTotal(
     fullSum += it.fullScore;
   }
 
-  if (fullSum === 0) return null;
-  return (scoreSum / fullSum) * 100;
+  return { earned: scoreSum, possible: fullSum };
 }
 
 /**

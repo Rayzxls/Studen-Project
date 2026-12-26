@@ -98,6 +98,9 @@ export default async function AdminUserDetailPage({ params }: PageProps) {
     marked: number;
     totalSessions: number;
     grade: number | null;
+    reviewing: boolean;
+    waitingPolicy: boolean;
+    withdrawn: boolean;
     percent: number | null;
   }[] = [];
 
@@ -158,7 +161,13 @@ export default async function AdminUserDetailPage({ params }: PageProps) {
           attendanceRate: attRate,
           marked: attStats?.marked ?? 0,
           totalSessions: attStats?.totalSessions ?? 0,
-          grade: res.grade,
+          reviewing: !!result.reviewing,
+          waitingPolicy: !!result.waitingPolicy,
+          withdrawn: !!result.gradeWithdrawn,
+          grade:
+            result.officialGrade === undefined
+              ? res.grade
+              : result.officialGrade,
           percent: res.percent,
         };
       });
@@ -384,9 +393,15 @@ export default async function AdminUserDetailPage({ params }: PageProps) {
                             <p className="font-medium text-black">
                               เกรด:{" "}
                               <span className="font-semibold text-blue-600">
-                                {details.grade !== null
-                                  ? details.grade.toFixed(1)
-                                  : "—"}
+                                {details.waitingPolicy
+                                  ? "รอครูยืนยันเกณฑ์"
+                                  : details.reviewing
+                                    ? "อยู่ระหว่างตรวจสอบ"
+                                    : details.withdrawn
+                                      ? "ถอนประกาศเกรดแล้ว"
+                                      : details.grade !== null
+                                        ? details.grade.toFixed(1)
+                                        : "—"}
                               </span>{" "}
                               {details.percent !== null && (
                                 <span className="text-[10px] text-black/50">

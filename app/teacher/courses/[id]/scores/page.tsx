@@ -1,4 +1,14 @@
 import { EditScoreItemDialog } from "@/components/scoring/edit-score-item-dialog";
+import { COURSE_SCORE_LIMIT } from "@/lib/scoring/constants";
+import { GradeWorkspace } from "@/components/scoring/grade-workspace";
+import {
+  gradeState,
+  awaitingPolicy,
+  formerScoreTotals,
+  gradesEnabled,
+  fingerprint,
+} from "@/lib/scoring/grade-service";
+import { saveGrade } from "./grade-actions";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import {
@@ -7,6 +17,7 @@ import {
   Download,
   FileText,
   PencilLine,
+  SlidersHorizontal,
 } from "lucide-react";
 import { requireRole } from "@/lib/auth/guards";
 import { getCourseOfferingForTeacher } from "@/lib/course/queries";
@@ -23,9 +34,13 @@ export const dynamic = "force-dynamic";
 
 interface PageProps {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ view?: string }>;
 }
 
-export default async function ScoresListPage({ params }: PageProps) {
+export default async function ScoresListPage({
+  params,
+  searchParams,
+}: PageProps) {
   let session;
   try {
     session = await requireRole(["TEACHER"]);
@@ -91,7 +106,78 @@ export default async function ScoresListPage({ params }: PageProps) {
   ]);
 
   const publishedItems = items.filter((item) => item.publishedAt !== null);
+  const state = gradesEnabled() ? await gradeState(db, id) : null;
+  if ((await searchParams).view === "grades") {
+    const included = new Set(publishedItems.map((item) => item.id));
+    const token = state
+      ? fingerprint(id, state.version, {
+          items,
+          rows: enrollments
+            .filter((r) => !r.removedAt)
+            .map((r) => ({
+              enrollmentId: r.id,
+              removedAt: null,
+              entries: r.scoreEntries.filter((e) =>
+                included.has(e.scoreItemId)
+              ),
+            })),
+        })
+      : "";
+    return (
+      <CourseShell
+        session={session}
+        course={course}
+        eyebrow="รายวิชาที่สอน"
+        backHref="/teacher/courses"
+        tabs={teacherCourseTabs(id)}
+      >
+        <Link
+          href={`/teacher/courses/${id}/scores`}
+          className="mb-3 inline-block text-sm text-blue-700 hover:underline"
+        >
+          ← กลับหน้าคะแนน
+        </Link>
+        {state && (state.needsPolicy || state.pending.length > 0) && (
+          <Link
+            className="btn-secondary"
+            href={`/teacher/courses/${id}/grade-review`}
+          >
+            ตรวจสอบผลเดิมก่อนแก้เกณฑ์
+          </Link>
+        )}
+        <GradeWorkspace
+          key={id + token}
+          live={
+            state
+              ? { ...state, token, save: saveGrade.bind(null, id) }
+              : undefined
+          }
+          board={{
+            items: items.map(({ id, name, fullScore, publishedAt }) => ({
+              id,
+              name,
+              fullScore,
+              publishedAt,
+            })),
+            rows: enrollments
+              .filter((row) => row.removedAt === null)
+              .map((row) => ({
+                enrollmentId: row.id,
+                removedAt: null,
+                name: [row.student.firstName, row.student.lastName]
+                  .join(" ")
+                  .trim(),
+                entries: row.scoreEntries.filter((entry) =>
+                  included.has(entry.scoreItemId)
+                ),
+              })),
+          }}
+        />
+      </CourseShell>
+    );
+  }
   const fullScoreSum = items.reduce((acc, item) => acc + item.fullScore, 0);
+  const remaining = Math.max(0, COURSE_SCORE_LIMIT - fullScoreSum);
   const publishedFullScore = publishedItems.reduce(
     (sum, item) => sum + Math.max(0, item.fullScore),
     0
@@ -121,6 +207,32 @@ export default async function ScoresListPage({ params }: PageProps) {
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
+              {state?.imported && (
+                <Link
+                  className="btn-secondary btn-sm"
+                  href={`/teacher/courses/${id}/grade-review`}
+                >
+                  ตรวจเกรดเดิม{" "}
+                  {state.pending.length > 0 ? `(${state.pending.length})` : ""}
+                </Link>
+              )}
+              <Link
+                href={`/teacher/courses/${id}/scores?view=grades`}
+                className="btn-secondary btn-sm"
+              >
+                <SlidersHorizontal className="h-4 w-4" />
+                จัดการเกรด
+              </Link>
+              {state && (
+                <Link
+                  href={`/teacher/courses/${id}/scores/report`}
+                  prefetch={false}
+                  className="btn-secondary btn-sm"
+                >
+                  <FileText className="h-4 w-4" />
+                  รายงาน PDF
+                </Link>
+              )}
               <a
                 href={`/teacher/courses/${id}/scores/export`}
                 className="btn-secondary btn-sm"
@@ -128,9 +240,12 @@ export default async function ScoresListPage({ params }: PageProps) {
                 <Download className="h-4 w-4" />
                 ดาวน์โหลด CSV
               </a>
-              <CreateScoreItemForm courseId={id} />
+              <CreateScoreItemForm courseId={id} remaining={remaining} />
               <span className="rounded-full bg-slate-50 px-3 py-1 text-xs font-medium text-slate-700 ring-1 ring-slate-200">
-                คะแนนเต็มรวม {fullScoreSum}
+                คะแนนเต็มรวม {fullScoreSum}/{COURSE_SCORE_LIMIT} ·{" "}
+                {fullScoreSum > COURSE_SCORE_LIMIT
+                  ? "ข้อมูลเดิมเกินเพดาน ลดคะแนนเต็มก่อนเพิ่มรายการ"
+                  : `เหลือ ${remaining} คะแนน (นับรวมฉบับร่าง)`}
               </span>
               {allPublished && (
                 <span className="inline-flex items-center gap-1 rounded-full bg-green-500 px-3 py-1 text-xs font-semibold text-white shadow-sm ring-1 ring-black/10">
@@ -141,6 +256,15 @@ export default async function ScoresListPage({ params }: PageProps) {
             </div>
           </div>
 
+          {state?.needsPolicy && state.published && (
+            <p
+              role="status"
+              className="my-3 text-sm font-medium text-amber-800"
+            >
+              เกณฑ์เดิมไม่ครบ กรุณาเลือก “ตรวจเกรดเดิม”
+              เพื่อยืนยันเกณฑ์ก่อนแก้คะแนนที่ประกาศแล้ว
+            </p>
+          )}
           {items.length === 0 ? (
             <EmptyState />
           ) : enrollments.length === 0 ? (
@@ -191,8 +315,16 @@ export default async function ScoresListPage({ params }: PageProps) {
                       if (item.fullScore <= 0) return sum;
                       return sum + (entryByItem.get(item.id) ?? 0);
                     }, 0);
-                    const percent = scoreTotal(items, entries);
-                    const grade = gradeForCourseOffering(items, entries);
+                    const frozen = formerScoreTotals(state, enrollment);
+                    const percent =
+                      frozen === undefined
+                        ? scoreTotal(items, entries)
+                        : frozen
+                          ? (frozen.earned * 100) / frozen.possible
+                          : null;
+                    const grade = state
+                      ? { grade: state.published?.get(enrollment.id) ?? null }
+                      : gradeForCourseOffering(items, entries);
 
                     return (
                       <tr key={enrollment.id}>
@@ -222,13 +354,22 @@ export default async function ScoresListPage({ params }: PageProps) {
                           );
                         })}
                         <td className="text-right text-sm font-medium">
-                          {scoreSum}/{publishedFullScore || 0}
+                          {frozen === null
+                            ? "—"
+                            : `${frozen?.earned ?? scoreSum}/${frozen?.possible ?? publishedFullScore}`}
                         </td>
                         <td className="text-right text-sm">
                           {percent === null ? "—" : formatPercent(percent)}
                         </td>
                         <td className="text-right text-sm font-semibold text-blue-600">
-                          {grade.grade === null ? "—" : grade.grade.toFixed(1)}
+                          {awaitingPolicy(state, enrollment)
+                            ? "รอครูยืนยันเกณฑ์"
+                            : state?.published &&
+                                state.pending.includes(enrollment.id)
+                              ? "อยู่ระหว่างตรวจสอบ"
+                              : grade.grade === null
+                                ? "—"
+                                : grade.grade.toFixed(1)}
                         </td>
                       </tr>
                     );
@@ -303,6 +444,7 @@ export default async function ScoresListPage({ params }: PageProps) {
                     <div className="flex shrink-0 items-center gap-1">
                       {!isQuizLinked && (
                         <EditScoreItemDialog
+                          remaining={remaining}
                           key={JSON.stringify([
                             item.name,
                             item.fullScore,

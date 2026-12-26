@@ -36,7 +36,9 @@ const RAW_SQL_PATH = resolve(
 // persistent Chat foundation tables (ADR-0050). 46 → 47 adds the immutable
 // Reward ledger table (ADR-0051). 47 → 50 adds CourseRewardTier,
 // CourseRewardTierRevision, and CourseRewardClaim (ADR-0056).
-const EXPECTED_TABLE_COUNT = 50;
+// 50 → 55 adds GradeRevision, GradeResult, GradeNoticeOutbox,
+// GradeLegacyImport and GradeReview (publication and legacy review).
+const EXPECTED_TABLE_COUNT = 55;
 const VERIFIER_ADVISORY_LOCK_ID = "68434670120260802";
 
 type CommandResult = SpawnSyncReturns<string>;

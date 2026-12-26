@@ -101,6 +101,7 @@ export async function gradeSubmissionAction(
   try {
     await gradeSubmission(
       {
+        expectedVersion: String(formData.get("version") ?? ""),
         submissionId,
         value,
         note: note.trim() === "" ? undefined : note,
@@ -210,6 +211,7 @@ export async function quickGradeAndAdvanceAction(
   try {
     await gradeSubmission(
       {
+        expectedVersion: String(formData.get("version") ?? ""),
         submissionId,
         value,
         note: note.trim() === "" ? undefined : note,

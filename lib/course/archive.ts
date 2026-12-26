@@ -1,4 +1,5 @@
 import { db } from "@/lib/db/client";
+import { gradesEnabled } from "@/lib/scoring/grade-service";
 import { audit } from "@/lib/audit/log";
 import { Conflict, Forbidden, NotFound, ValidationError } from "@/lib/errors";
 
@@ -15,6 +16,7 @@ export async function archiveCourseOffering(params: {
   courseOfferingId: string;
   actorUserId: string;
   reason: string;
+  acknowledgedVersion?: string;
   ipAddress?: string;
   userAgent?: string;
 }): Promise<void> {
@@ -31,6 +33,9 @@ export async function archiveCourseOffering(params: {
   }
 
   await db.$transaction(async (tx) => {
+    const checkGrades = gradesEnabled();
+    if (checkGrades)
+      await tx.$queryRaw`SELECT id FROM "CourseOffering" WHERE id=${params.courseOfferingId} FOR UPDATE`;
     const course = await tx.courseOffering.findUnique({
       where: { id: params.courseOfferingId },
       select: {
@@ -51,6 +56,20 @@ export async function archiveCourseOffering(params: {
       throw new Conflict("course_already_archived");
     }
 
+    const latest = checkGrades
+      ? await tx.gradeRevision.findFirst({
+          where: { courseOfferingId: course.id },
+          orderBy: { version: "desc" },
+          select: { version: true, state: true },
+        })
+      : null;
+    const needsAck = checkGrades && latest?.state !== "PUBLISHED";
+    if (
+      needsAck &&
+      params.acknowledgedVersion !== String(latest?.version ?? 0)
+    ) {
+      throw new ValidationError({ gradeVersion: String(latest?.version ?? 0) });
+    }
     const now = new Date();
     await tx.courseOffering.update({
       where: { id: course.id },
@@ -79,6 +98,13 @@ export async function archiveCourseOffering(params: {
           classCode: course.classCode,
         },
         after: {
+          ...(checkGrades
+            ? {
+                gradeVersion: latest?.version ?? 0,
+                gradeState: latest?.state ?? "PENDING",
+                acknowledgedUnpublished: needsAck,
+              }
+            : {}),
           archivedAt: now.toISOString(),
           archivedById: params.actorUserId,
           archivedReason: reason,

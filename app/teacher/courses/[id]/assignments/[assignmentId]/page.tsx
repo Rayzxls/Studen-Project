@@ -13,6 +13,7 @@ import { assert } from "@/lib/auth/guards";
 import { db } from "@/lib/db/client";
 import { CommentsThread } from "@/components/comment/comments-thread";
 import { ReviewPanel } from "@/components/assignment/review-panel";
+import { cellVersion } from "@/lib/scoring/score-write";
 import { UserAvatar } from "@/components/profile/user-avatar";
 import { SubmissionFilePreview } from "@/components/assignment/submission-file-preview";
 import { SafeExternalLinkButton } from "@/components/link/safe-external-link-button";
@@ -191,7 +192,14 @@ export default async function AssignmentReviewWorkspacePage({
             scoreItemId: assignment.scoreItem.id,
             enrollmentId: { in: enrollmentIds },
           },
-          select: { enrollmentId: true, value: true },
+          select: {
+            enrollmentId: true,
+            id: true,
+            updatedAt: true,
+            editCount: true,
+            note: true,
+            value: true,
+          },
         })
       : Promise.resolve([]),
   ]);
@@ -200,7 +208,7 @@ export default async function AssignmentReviewWorkspacePage({
     submissions.map((s) => [s.enrollmentId, s])
   );
   const valueByEnrollment = new Map(
-    linkedEntries.map((e) => [e.enrollmentId, e.value])
+    linkedEntries.map((e) => [e.enrollmentId, e])
   );
 
   type Row = {
@@ -231,7 +239,7 @@ export default async function AssignmentReviewWorkspacePage({
       status,
       isLate: current?.isLate ?? false,
       submittedAt: current?.submittedAt ?? null,
-      scoreValue: valueByEnrollment.get(enr.id) ?? null,
+      scoreValue: valueByEnrollment.get(enr.id)?.value ?? null,
       isRemoved: enr.removedAt !== null,
     };
   });
@@ -655,6 +663,19 @@ export default async function AssignmentReviewWorkspacePage({
                 {!archived && (
                   <div className="mt-4">
                     <ReviewPanel
+                      key={JSON.stringify([
+                        activeDetail.id,
+                        cellVersion(
+                          valueByEnrollment.get(activeRow.enrollmentId)
+                        ),
+                      ])}
+                      version={cellVersion(
+                        valueByEnrollment.get(activeRow.enrollmentId)
+                      )}
+                      currentNote={
+                        valueByEnrollment.get(activeRow.enrollmentId)?.note ??
+                        null
+                      }
                       courseId={courseId}
                       assignmentId={assignmentId}
                       submissionId={activeDetail.id}

@@ -249,6 +249,7 @@ function EditAssignmentDialog({
                 <input
                   type="number"
                   name="fullScore"
+                  max={100}
                   min={1}
                   step={1}
                   className="input mt-1"

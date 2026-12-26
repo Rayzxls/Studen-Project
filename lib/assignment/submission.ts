@@ -1,3 +1,5 @@
+import { syncGrades } from "@/lib/scoring/grade-service";
+import { checkCell } from "@/lib/scoring/score-write";
 import { studentAssignment } from "@/lib/publishing/visibility";
 import { requireActiveCourse } from "@/lib/course/require-active";
 /**
@@ -689,6 +691,7 @@ export async function returnSubmission(
  */
 export async function gradeSubmission(
   input: {
+    expectedVersion?: string;
     submissionId: string;
     /** Required when Assignment.isScored=true. */
     value?: number;
@@ -701,6 +704,10 @@ export async function gradeSubmission(
   ctx: ActorCtx
 ): Promise<void> {
   await db.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT c.id FROM "CourseOffering" c
+      JOIN "Assignment" a ON a."courseOfferingId"=c.id
+      JOIN "Submission" s ON s."assignmentId"=a.id
+      WHERE s.id=${input.submissionId} FOR NO KEY UPDATE OF c`;
     const submission = await tx.submission.findUnique({
       where: { id: input.submissionId, assignment: studentAssignment() },
       select: {
@@ -767,8 +774,15 @@ export async function gradeSubmission(
             enrollmentId: submission.enrollmentId,
           },
         },
-        select: { id: true, value: true, editCount: true },
+        select: {
+          id: true,
+          value: true,
+          editCount: true,
+          note: true,
+          updatedAt: true,
+        },
       });
+      checkCell(input.expectedVersion, existing);
 
       const isPublishedEdit =
         scoreItem.publishedAt !== null && existing !== null;
@@ -811,6 +825,13 @@ export async function gradeSubmission(
           },
         });
       }
+      if (scoreItem.publishedAt)
+        await syncGrades(
+          tx,
+          submission.assignment.courseOfferingId,
+          ctx.actorUserId,
+          reasonTrimmed
+        );
     }
 
     if (input.markGraded) {

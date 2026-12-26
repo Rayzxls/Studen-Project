@@ -26,6 +26,10 @@ import { publishDueContent } from "@/lib/publishing/sweep";
  */
 
 export const dynamic = "force-dynamic";
+import { gradesEnabled } from "@/lib/scoring/grade-service";
+import { deliverGradeNotices } from "@/lib/scoring/grade-notices";
+import { db } from "@/lib/db/client";
+import { sendPushToUsers } from "@/lib/notification/push";
 
 export async function GET(request: Request): Promise<NextResponse> {
   const secret = process.env.CRON_SECRET?.trim();
@@ -39,6 +43,7 @@ export async function GET(request: Request): Promise<NextResponse> {
   }
 
   const result = await publishDueContent();
+  if (gradesEnabled()) await deliverGradeNotices(db, sendPushToUsers);
   // Reported alongside the counts because a deployment missing its VAPID pair
   // fans out in-app notifications exactly as normal and sends no phone push at
   // all, which from the outside looks like nothing being wrong.

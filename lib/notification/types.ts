@@ -119,6 +119,10 @@ export interface QuizExceptionGrantedPayload extends BasePayload {
 
 export type NotificationPayload =
   | { kind: "SCORE_ITEM_PUBLISHED"; data: ScoreItemPublishedPayload }
+  | {
+      kind: "GRADE_PUBLISHED" | "GRADE_CHANGED" | "GRADE_WITHDRAWN";
+      data: BasePayload;
+    }
   | { kind: "ASSIGNMENT_POSTED"; data: AssignmentPostedPayload }
   | { kind: "MATERIAL_POSTED"; data: MaterialPostedPayload }
   | { kind: "ANNOUNCEMENT_POSTED"; data: AnnouncementPostedPayload }

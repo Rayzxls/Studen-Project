@@ -31,6 +31,7 @@ export const REASON_MAX = 500;
 
 /** ScoreItem.name and ScoreEntry.note length cap. */
 export const NAME_MAX = 200;
+export const COURSE_SCORE_LIMIT = 100;
 export const NOTE_MAX = 200;
 
 /**

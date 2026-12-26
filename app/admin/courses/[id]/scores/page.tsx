@@ -1,6 +1,12 @@
 import Link from "next/link";
 import { CheckCircle2, FileText } from "lucide-react";
 import { db } from "@/lib/db/client";
+import {
+  gradesEnabled,
+  gradeState,
+  awaitingPolicy,
+  formerScoreTotals,
+} from "@/lib/scoring/grade-service";
 import { gradeForCourseOffering, scoreTotal } from "@/lib/scoring/calc";
 import { formatPercent } from "@/lib/scoring/format";
 
@@ -12,9 +18,16 @@ interface PageProps {
 
 export default async function AdminCourseScoresPage({ params }: PageProps) {
   const { id } = await params;
+  const official = gradesEnabled() ? await gradeState(db, id) : null;
   const [items, enrollments] = await Promise.all([
     db.scoreItem.findMany({
-      where: { courseOfferingId: id },
+      where: {
+        courseOfferingId: id,
+        OR: [
+          { assignment: null },
+          { assignment: { deletedAt: null, cancelledAt: null } },
+        ],
+      },
       select: {
         id: true,
         name: true,
@@ -127,8 +140,16 @@ export default async function AdminCourseScoresPage({ params }: PageProps) {
                     if (item.fullScore <= 0) return sum;
                     return sum + (entryByItem.get(item.id) ?? 0);
                   }, 0);
-                  const percent = scoreTotal(items, entries);
-                  const grade = gradeForCourseOffering(items, entries);
+                  const frozen = formerScoreTotals(official, enrollment);
+                  const percent =
+                    frozen === undefined
+                      ? scoreTotal(items, entries)
+                      : frozen
+                        ? (frozen.earned * 100) / frozen.possible
+                        : null;
+                  const grade = official
+                    ? { grade: official.published?.get(enrollment.id) ?? null }
+                    : gradeForCourseOffering(items, entries);
 
                   return (
                     <tr key={enrollment.id}>
@@ -161,13 +182,22 @@ export default async function AdminCourseScoresPage({ params }: PageProps) {
                         );
                       })}
                       <td className="text-right text-sm font-medium">
-                        {scoreSum}/{publishedFullScore || 0}
+                        {frozen === null
+                          ? "—"
+                          : `${frozen?.earned ?? scoreSum}/${frozen?.possible ?? publishedFullScore}`}
                       </td>
                       <td className="text-right text-sm">
                         {percent === null ? "—" : formatPercent(percent)}
                       </td>
                       <td className="text-right text-sm font-semibold text-blue-600">
-                        {grade.grade === null ? "—" : grade.grade.toFixed(1)}
+                        {awaitingPolicy(official, enrollment)
+                          ? "รอครูยืนยันเกณฑ์"
+                          : official?.published &&
+                              official.pending.includes(enrollment.id)
+                            ? "อยู่ระหว่างตรวจสอบ"
+                            : grade.grade === null
+                              ? "—"
+                              : grade.grade.toFixed(1)}
                       </td>
                     </tr>
                   );
