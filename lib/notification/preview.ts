@@ -76,6 +76,19 @@ export function buildNotificationPreview(args: {
   const courseName = readString(payload, "courseName");
 
   switch (kind) {
+    case "GRADE_PUBLISHED":
+    case "GRADE_CHANGED":
+    case "GRADE_WITHDRAWN":
+      return {
+        iconKey: "BarChart3",
+        bold:
+          kind === "GRADE_PUBLISHED"
+            ? "ประกาศเกรดรายวิชาแล้ว"
+            : kind === "GRADE_CHANGED"
+              ? "ปรับปรุงเกรดรายวิชาแล้ว"
+              : "ถอนประกาศเกรดรายวิชาแล้ว",
+        meta: buildMeta(courseName),
+      };
     case "SCORE_ITEM_PUBLISHED": {
       const itemName = readString(payload, "itemName");
       if (!itemName) return GENERIC_FALLBACK;

@@ -42,6 +42,7 @@ export default async function ScoreItemGridPage({ params }: PageProps) {
   const isPublished = grid.item.publishedAt !== null;
 
   const rows: ScoreGridRow[] = grid.rows.map((r) => ({
+    version: r.version,
     enrollmentId: r.enrollmentId,
     removed: r.removedAt !== null,
     studentName: `${r.firstName} ${r.lastName}`,

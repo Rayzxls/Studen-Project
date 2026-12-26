@@ -20,7 +20,10 @@ import { studentAssignment } from "@/lib/publishing/visibility";
 import type { Prisma, ScoreItem, ScoreItemSource } from "@prisma/client";
 import { db } from "@/lib/db/client";
 import { requireActiveCourse } from "@/lib/course/require-active";
+import { lockScoreItemCourse } from "./score-write";
+import { lockScoreBudget, checkScoreBudget } from "./course-budget";
 import { audit } from "@/lib/audit/log";
+import { syncGrades } from "./grade-service";
 import { Conflict, Forbidden, NotFound, ValidationError } from "@/lib/errors";
 import {
   fanOutBroadcast,
@@ -94,6 +97,8 @@ export async function createScoreItem(
       throw new Forbidden("not_course_owner");
     }
     await requireActiveCourse(tx, input.courseOfferingId);
+    await lockScoreBudget(tx, input.courseOfferingId);
+    await checkScoreBudget(tx, input.courseOfferingId, input.fullScore);
 
     return tx.scoreItem.create({
       data: {
@@ -146,6 +151,7 @@ export async function updateScoreItem(
   }
 
   return db.$transaction(async (tx) => {
+    await lockScoreItemCourse(tx, scoreItemId);
     const current = await tx.scoreItem.findUnique({
       where: { id: scoreItemId },
       select: {
@@ -167,7 +173,6 @@ export async function updateScoreItem(
 
     if (ctx.courseId && ctx.courseId !== current.courseOfferingId)
       throw new Forbidden("not_course_owner");
-    await requireActiveCourse(tx, current.courseOfferingId);
     if (current.assignment?.cancelledAt || current.assignment?.deletedAt)
       throw new Conflict("inactive_assignment");
     if (current.source === "QUIZ_LINKED")
@@ -213,6 +218,13 @@ export async function updateScoreItem(
       }
     }
 
+    if (patch.fullScore !== undefined)
+      await checkScoreBudget(
+        tx,
+        current.courseOfferingId,
+        patch.fullScore,
+        current.fullScore
+      );
     // Class B fullScore shrink: reject if any entry would now exceed it.
     if (patch.fullScore !== undefined && patch.fullScore < current.fullScore) {
       const maxEntry = await tx.scoreEntry.aggregate({
@@ -260,6 +272,13 @@ export async function updateScoreItem(
       );
     }
 
+    if (isPublished)
+      await syncGrades(
+        tx,
+        current.courseOfferingId,
+        ctx.actorUserId,
+        reasonTrimmed.length >= 5 ? reasonTrimmed : "ปรับข้อมูลรายการคะแนน"
+      );
     return updated;
   }, TX_OPTS);
 }
@@ -281,6 +300,7 @@ export async function publishScoreItem(
   ctx: ActorCtx
 ): Promise<ScoreItem> {
   return db.$transaction(async (tx) => {
+    await lockScoreItemCourse(tx, scoreItemId);
     const current = await tx.scoreItem.findUnique({
       where: {
         id: scoreItemId,
@@ -300,7 +320,6 @@ export async function publishScoreItem(
     if (current.course.teacherId !== ctx.actorUserId) {
       throw new Forbidden("not_course_owner");
     }
-    await requireActiveCourse(tx, current.courseOfferingId);
     if (current.publishedAt !== null) {
       throw new Conflict("already_published");
     }
@@ -351,6 +370,12 @@ export async function publishScoreItem(
       },
     });
 
+    await syncGrades(
+      tx,
+      current.courseOfferingId,
+      ctx.actorUserId,
+      "เผยแพร่รายการคะแนน"
+    );
     return updated;
   }, TX_OPTS);
 }
@@ -378,6 +403,7 @@ export async function deleteScoreItem(
   }
 
   await db.$transaction(async (tx) => {
+    await lockScoreItemCourse(tx, scoreItemId);
     const current = await tx.scoreItem.findUnique({
       where: { id: scoreItemId },
       select: {
@@ -393,7 +419,6 @@ export async function deleteScoreItem(
     if (current.course.teacherId !== ctx.actorUserId) {
       throw new Forbidden("not_course_owner");
     }
-    await requireActiveCourse(tx, current.courseOfferingId);
 
     const isPublished = current.publishedAt !== null;
     if (isPublished && reasonTrimmed.length < REASON_MIN) {
@@ -406,6 +431,13 @@ export async function deleteScoreItem(
     // against unintended CourseOffering-driven cascades).
     await tx.scoreEntry.deleteMany({ where: { scoreItemId } });
     await tx.scoreItem.delete({ where: { id: scoreItemId } });
+    if (isPublished)
+      await syncGrades(
+        tx,
+        current.courseOfferingId,
+        ctx.actorUserId,
+        reasonTrimmed
+      );
 
     if (isPublished) {
       await audit(

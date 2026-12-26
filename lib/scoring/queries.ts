@@ -1,3 +1,5 @@
+import { cellVersion } from "./score-write";
+import { ownReview } from "./legacy";
 /**
  * Scoring read-side queries — Phase 5.
  *
@@ -15,6 +17,13 @@
  */
 
 import { db } from "@/lib/db/client";
+import {
+  archivedBaseline,
+  awaitingPolicy,
+  formerScoreTotals,
+  gradesEnabled,
+  gradeState,
+} from "./grade-service";
 import { Forbidden, NotFound } from "@/lib/errors";
 
 // ─────────────────────────────────────────────────────────────
@@ -30,6 +39,17 @@ export interface TeacherScoreboardItem {
 }
 
 export interface TeacherScoreboardRow {
+  waitingPolicy?: boolean;
+  preserved?: {
+    grade: number;
+    earned: number;
+    possible: number;
+    policy: import("./publication").GradePolicy;
+  };
+  frozenTotals?: { earned: number; possible: number } | null;
+  reviewing?: boolean;
+  legacyFrozen?: boolean;
+  officialGrade?: number | null;
   enrollmentId: string;
   studentUserId: string;
   firstName: string;
@@ -39,6 +59,15 @@ export interface TeacherScoreboardRow {
 }
 
 export interface TeacherScoreboard {
+  gradeReport?: {
+    archived?: boolean;
+    version: number;
+    state: string;
+    policy: import("./publication").GradePolicy;
+    publishedAt: Date | null;
+    courseName: string;
+    issuedAt: Date;
+  };
   items: TeacherScoreboardItem[];
   rows: TeacherScoreboardRow[];
 }
@@ -52,18 +81,19 @@ export interface TeacherScoreboard {
  */
 export async function getScoreboardForTeacher(
   courseOfferingId: string,
-  actorUserId: string
+  actorUserId: string,
+  client: import("@prisma/client").Prisma.TransactionClient = db
 ): Promise<TeacherScoreboard> {
-  const course = await db.courseOffering.findUnique({
+  const course = await client.courseOffering.findUnique({
     where: { id: courseOfferingId },
-    select: { teacherId: true },
+    select: { teacherId: true, name: true, archivedAt: true },
   });
   if (!course) throw new NotFound("course_not_found");
   if (course.teacherId !== actorUserId) {
     throw new Forbidden("not_course_owner");
   }
 
-  const items = await db.scoreItem.findMany({
+  const items = await client.scoreItem.findMany({
     where: {
       courseOfferingId,
       OR: [
@@ -82,7 +112,7 @@ export async function getScoreboardForTeacher(
   });
 
   // Active ∪ ever-graded for THIS course.
-  const enrollments = await db.enrollment.findMany({
+  const enrollments = await client.enrollment.findMany({
     where: {
       courseOfferingId,
       OR: [
@@ -115,9 +145,48 @@ export async function getScoreboardForTeacher(
     ],
   });
 
+  const official = gradesEnabled()
+    ? await gradeState(client, courseOfferingId)
+    : null;
+  const preserved = await archivedBaseline(
+    client,
+    courseOfferingId,
+    official?.history[0],
+    course.archivedAt
+  );
   return {
+    ...(official
+      ? {
+          gradeReport: {
+            archived: !!course.archivedAt,
+            version: official.version,
+            state: official.history[0]?.state ?? "PENDING",
+            policy: official.policy,
+            // A published revision requires its own timestamp in storage.
+            // JOIN/REVIEW/RECALCULATE are not proof of an original release.
+            publishedAt: official.published
+              ? (official.history.find((r) => r.event === "PUBLISH")
+                  ?.publishedAt ?? null)
+              : null,
+            courseName: course.name,
+            issuedAt: new Date(),
+          },
+        }
+      : {}),
     items,
     rows: enrollments.map((e) => ({
+      ...(official
+        ? {
+            officialGrade: official.published?.get(e.id) ?? null,
+            preserved: preserved?.get(e.id),
+            frozenTotals: formerScoreTotals(official, e),
+            waitingPolicy: awaitingPolicy(official, e),
+            reviewing:
+              awaitingPolicy(official, e) ||
+              (!!official.published && official.pending.includes(e.id)),
+            legacyFrozen: official.needsPolicy,
+          }
+        : {}),
       enrollmentId: e.id,
       studentUserId: e.student.userId,
       firstName: e.student.firstName,
@@ -129,10 +198,17 @@ export async function getScoreboardForTeacher(
 }
 
 // ─────────────────────────────────────────────────────────────
+export function readTeacherReport(id: string, teacherId: string) {
+  return db.$transaction((tx) => getScoreboardForTeacher(id, teacherId, tx), {
+    isolationLevel: "RepeatableRead",
+    timeout: 15000,
+  });
+}
 // Teacher view — single ScoreItem grid (one column of teacher scoreboard)
 // ─────────────────────────────────────────────────────────────
 
 export interface ScoreItemGridRow {
+  version: string;
   enrollmentId: string;
   studentUserId: string;
   firstName: string;
@@ -208,7 +284,13 @@ export async function getScoreItemGridForTeacher(
       },
       scoreEntries: {
         where: { scoreItemId },
-        select: { value: true, note: true, editCount: true },
+        select: {
+          id: true,
+          updatedAt: true,
+          value: true,
+          note: true,
+          editCount: true,
+        },
         take: 1,
       },
     },
@@ -230,6 +312,7 @@ export async function getScoreItemGridForTeacher(
     rows: enrollments.map((e) => {
       const entry = e.scoreEntries[0] ?? null;
       return {
+        version: cellVersion(entry),
         enrollmentId: e.id,
         studentUserId: e.student.userId,
         firstName: e.student.firstName,
@@ -259,6 +342,11 @@ export interface StudentLearningResultRow {
   teacherFirstName: string;
   teacherLastName: string;
   gradeRulesJson: unknown;
+  gradeWithdrawn?: boolean;
+  waitingPolicy?: boolean;
+  reviewing?: boolean;
+  historicalTotals?: { earned: number; possible: number } | null;
+  officialGrade?: number | null;
   items: {
     id: string;
     fullScore: number;
@@ -300,6 +388,16 @@ export async function listStudentLearningResults(
           gradeRulesJson: true,
           teacher: { select: { firstName: true, lastName: true } },
           scoreItems: {
+            ...(gradesEnabled()
+              ? {
+                  where: {
+                    OR: [
+                      { assignment: null },
+                      { assignment: { cancelledAt: null, deletedAt: null } },
+                    ],
+                  },
+                }
+              : {}),
             select: {
               id: true,
               fullScore: true,
@@ -333,8 +431,77 @@ export async function listStudentLearningResults(
     entriesByEnrollment.set(entry.enrollmentId, ownEntries);
   }
 
+  const official = new Map<string, number | null>();
+  const withdrawn = new Set<string>();
+  const reviewing = new Set<string>();
+  const totals = new Map<string, { earned: number; possible: number } | null>();
+  const waitingPolicy = new Set<string>();
+  if (gradesEnabled()) {
+    const revisions = await db.gradeRevision.findMany({
+      where: { courseOfferingId: { in: enrollments.map((e) => e.course.id) } },
+      distinct: ["courseOfferingId"],
+      orderBy: { version: "desc" },
+      select: {
+        courseOfferingId: true,
+        state: true,
+        results: {
+          where: { enrollment: { studentId: studentUserId } }, // dependency-gate-allow(student-id-symbol-review): Enrollment FK to internal User.id for grade access and delivery
+          select: { grade: true, earned: true, possible: true },
+        },
+      },
+    });
+    for (const r of revisions) {
+      const member = enrollments.find(
+        (e) => e.course.id === r.courseOfferingId
+      )!;
+      const result = r.results[0];
+      if (member.removedAt)
+        totals.set(
+          member.id,
+          result
+            ? {
+                earned: Number(result.earned),
+                possible: Number(result.possible),
+              }
+            : null
+        );
+      if (r.state === "PUBLISHED" && !result) {
+        const legacy = await ownReview(db, r.courseOfferingId, studentUserId);
+        if (legacy?.needsPolicy && !legacy.pending && !member.removedAt) {
+          reviewing.add(member.id);
+          waitingPolicy.add(member.id);
+        }
+        if (legacy?.pending) {
+          reviewing.add(member.id);
+          const original = legacy.original;
+          if (original?.needsProof) totals.set(member.id, null);
+          else if (original?.removed)
+            totals.set(member.id, {
+              earned: original.earned,
+              possible: original.possible,
+            });
+        }
+      }
+      if (r.state === "WITHDRAWN") withdrawn.add(r.courseOfferingId);
+      official.set(
+        r.courseOfferingId,
+        r.state === "PUBLISHED" && r.results[0]
+          ? Number(r.results[0].grade)
+          : null
+      );
+    }
+  }
   return enrollments
     .map((enrollment) => ({
+      ...(gradesEnabled()
+        ? {
+            officialGrade: official.get(enrollment.course.id) ?? null,
+            gradeWithdrawn: withdrawn.has(enrollment.course.id),
+            reviewing: reviewing.has(enrollment.id),
+            waitingPolicy: waitingPolicy.has(enrollment.id),
+            historicalTotals: totals.get(enrollment.id),
+          }
+        : {}),
       courseOfferingId: enrollment.course.id,
       name: enrollment.course.name,
       subjectCode: enrollment.course.subjectCode,

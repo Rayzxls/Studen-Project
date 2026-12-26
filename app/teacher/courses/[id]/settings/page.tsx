@@ -1,4 +1,6 @@
 import { notFound, redirect } from "next/navigation";
+import { gradesEnabled } from "@/lib/scoring/grade-service";
+import { db } from "@/lib/db/client";
 import { requireRole } from "@/lib/auth/guards";
 import { getCourseOfferingForTeacher } from "@/lib/course/queries";
 import { getClassCodeInviteStatus } from "@/lib/course/class-code";
@@ -38,6 +40,14 @@ export default async function CourseSettingsPage({
     listTimetableSlots(id),
   ]);
   if (!course) notFound();
+  const grades = gradesEnabled();
+  const latest = grades
+    ? await db.gradeRevision.findFirst({
+        where: { courseOfferingId: id },
+        orderBy: { version: "desc" },
+        select: { version: true, state: true },
+      })
+    : null;
 
   // Invite links + the QR payload must be absolute. If neither explicit env
   // is set, fall back to Vercel's system-provided production domain before
@@ -120,8 +130,25 @@ export default async function CourseSettingsPage({
             slots={slots}
           />
         </div>
-        <GradeThresholdsCard />
-        <ArchiveCourseDialog courseId={id} courseName={course.name} />
+        {grades ? (
+          <a
+            href={`/teacher/courses/${id}/scores?view=grades`}
+            className="btn-secondary"
+          >
+            ดูเกณฑ์และจัดการเกรดรายวิชา
+          </a>
+        ) : (
+          <GradeThresholdsCard />
+        )}
+        <ArchiveCourseDialog
+          courseId={id}
+          courseName={course.name}
+          gradeVersion={
+            grades && latest?.state !== "PUBLISHED"
+              ? String(latest?.version ?? 0)
+              : undefined
+          }
+        />
       </div>
     </CourseShell>
   );

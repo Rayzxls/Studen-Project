@@ -1,4 +1,5 @@
 import { recordContent } from "@/lib/publishing/history";
+import { lockScoreBudget, checkScoreBudget } from "@/lib/scoring/course-budget";
 /**
  * Assignment mutations — Phase 6 · ADR-0019
  *
@@ -86,6 +87,10 @@ export async function createAssignment(
       courseOfferingId: parsed.courseOfferingId,
     });
 
+    if (parsed.isScored) {
+      await lockScoreBudget(tx, parsed.courseOfferingId);
+      await checkScoreBudget(tx, parsed.courseOfferingId, parsed.fullScore!);
+    }
     // Materialise the Assignment with scoreItemId=null first.
     const assignmentId = parsed.id;
     if (parsed.fileAttachmentIds.length > 0 && !assignmentId) {
@@ -228,6 +233,14 @@ export async function updateAssignment(
   const parsed = UpdateAssignmentSchema.parse(patch);
 
   return db.$transaction(async (tx) => {
+    if (parsed.isScored !== undefined) {
+      const ref = await tx.assignment.findUnique({
+        where: { id: assignmentId },
+        select: { courseOfferingId: true },
+      });
+      if (!ref) throw new NotFound("assignment_not_found");
+      await lockScoreBudget(tx, ref.courseOfferingId);
+    }
     const current = await tx.assignment.findUnique({
       where: { id: assignmentId },
       include: {
@@ -281,6 +294,7 @@ export async function updateAssignment(
           fullScore: "ระบุคะแนนเต็ม (ADR-0019)",
         });
       }
+      await checkScoreBudget(tx, current.courseOfferingId, parsed.fullScore);
       const scoreItem = await tx.scoreItem.create({
         data: {
           courseOfferingId: current.courseOfferingId,

@@ -55,6 +55,9 @@ export function resolveNotificationDestinationLabel(
   if (args.role === "ADMIN") return "เปิดแดชบอร์ด";
 
   switch (args.kind) {
+    case "GRADE_PUBLISHED":
+    case "GRADE_CHANGED":
+    case "GRADE_WITHDRAWN":
     case "SCORE_ITEM_PUBLISHED":
     case "SCORE_ENTRY_EDITED":
       return "ดูคะแนน";
@@ -179,7 +182,19 @@ export function resolveNotificationHref(
   }
 
   // STUDENT
+  if (
+    kind === "GRADE_CHANGED" ||
+    kind === "GRADE_PUBLISHED" ||
+    kind === "GRADE_WITHDRAWN"
+  ) {
+    const view = payloadString(args.payload, "gradeView");
+    if (view === "active" || view === "archive")
+      return "/student/terms?view=" + view;
+  }
   switch (kind) {
+    case "GRADE_PUBLISHED":
+    case "GRADE_CHANGED":
+    case "GRADE_WITHDRAWN":
     case "SCORE_ITEM_PUBLISHED":
     case "SCORE_ENTRY_EDITED":
       return `/student/courses/${courseOfferingId}/scores`;

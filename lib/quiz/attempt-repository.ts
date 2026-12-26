@@ -1,3 +1,4 @@
+import { syncGrades } from "@/lib/scoring/grade-service";
 import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db/client";
 import { TX_OPTS } from "@/lib/assignment/constants";
@@ -644,6 +645,7 @@ export async function finalizeAttempt(
           mode: true,
           scoreItemId: true,
           scoreItem: { select: { publishedAt: true } },
+          courseOfferingId: true,
           course: { select: { teacherId: true } },
         },
       },
@@ -687,6 +689,7 @@ export async function finalizeAttempt(
   });
 
   if (attempt.quiz.mode === "SCORED" && attempt.quiz.scoreItemId) {
+    await tx.$queryRaw`SELECT id FROM "CourseOffering" WHERE id=${attempt.quiz.courseOfferingId} FOR NO KEY UPDATE`;
     const submitted = await tx.quizAttempt.findMany({
       where: {
         quizId: attempt.quizId,
@@ -714,6 +717,13 @@ export async function finalizeAttempt(
         markedById: attempt.quiz.course.teacherId,
       },
     });
+    if (attempt.quiz.scoreItem?.publishedAt)
+      await syncGrades(
+        tx,
+        attempt.quiz.courseOfferingId,
+        attempt.quiz.course.teacherId,
+        "ปรับคะแนนแบบทดสอบ"
+      );
   }
   return {
     status,

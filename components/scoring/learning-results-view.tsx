@@ -15,7 +15,17 @@ type Props = {
   view: "active" | "archive";
 };
 
-type CourseRowStatus = "NO_SCORES" | "UPDATING" | "FINAL";
+type CourseRowStatus =
+  | "POLICY"
+  | "REVIEW"
+  | "NO_SCORES"
+  | "UPDATING"
+  | "FINAL"
+  | "PUBLISHED"
+  | "WITHDRAWN"
+  | "CLOSED"
+  | "LEFT"
+  | "PENDING";
 
 export function LearningResultsView({ studentName, rows, view }: Props) {
   const visibleRows = rows.filter((row) => {
@@ -49,11 +59,31 @@ export function LearningResultsView({ studentName, rows, view }: Props) {
 
     return {
       row,
-      grade: result.grade,
-      scoreSum,
-      fullSum,
-      percent: scoreTotal(row.items, row.entries),
-      status,
+      grade: row.officialGrade === undefined ? result.grade : row.officialGrade,
+      scoreSum: row.historicalTotals?.earned ?? scoreSum,
+      fullSum: row.historicalTotals?.possible ?? fullSum,
+      percent:
+        row.historicalTotals === null
+          ? null
+          : row.historicalTotals
+            ? (row.historicalTotals.earned * 100) /
+              row.historicalTotals.possible
+            : scoreTotal(row.items, row.entries),
+      status: row.waitingPolicy
+        ? ("POLICY" as const)
+        : row.reviewing
+          ? ("REVIEW" as const)
+          : row.officialGrade === undefined
+            ? status
+            : row.officialGrade !== null
+              ? ("PUBLISHED" as const)
+              : row.gradeWithdrawn
+                ? ("WITHDRAWN" as const)
+                : row.enrollmentRemovedAt
+                  ? ("LEFT" as const)
+                  : row.archivedAt
+                    ? ("CLOSED" as const)
+                    : ("PENDING" as const),
     };
   });
 
@@ -134,19 +164,25 @@ export function LearningResultsView({ studentName, rows, view }: Props) {
                 {courseRows.map((course) => (
                   <tr key={course.row.courseOfferingId}>
                     <td>
-                      <Link
-                        href={`/student/courses/${course.row.courseOfferingId}/scores`}
-                        className="font-semibold text-ink hover:text-blue-700 hover:no-underline"
-                      >
-                        {course.row.name}
-                      </Link>
+                      {course.row.enrollmentRemovedAt ||
+                      course.row.archivedAt ? (
+                        <strong>{course.row.name}</strong>
+                      ) : (
+                        <Link
+                          href={`/student/courses/${course.row.courseOfferingId}/scores`}
+                          className="font-semibold text-ink hover:text-blue-700 hover:no-underline"
+                        >
+                          {course.row.name}
+                        </Link>
+                      )}
                       <CourseMetadata row={course.row} />
                     </td>
                     <td className="text-ink-soft">
                       {course.row.teacherFirstName} {course.row.teacherLastName}
                     </td>
                     <td className="text-right tabular-nums">
-                      {course.status === "NO_SCORES" ? (
+                      {course.status === "NO_SCORES" ||
+                      course.row.historicalTotals === null ? (
                         <span className="text-ink-faint">-</span>
                       ) : (
                         <>
@@ -176,7 +212,9 @@ export function LearningResultsView({ studentName, rows, view }: Props) {
         )}
 
         <p className="mt-3 text-xs text-ink-faint print:hidden">
-          เกรดจะแสดงเมื่อครูเผยแพร่คะแนนครบทุกชิ้นของรายวิชานั้น
+          {visibleRows.some((r) => r.officialGrade !== undefined)
+            ? "คะแนนรวมคิดจากรายการที่เผยแพร่แล้ว เกรดจะแสดงเมื่อครูประกาศเกรดรายวิชาเท่านั้น"
+            : "เกรดจะแสดงเมื่อครูเผยแพร่คะแนนครบทุกชิ้นของรายวิชานั้น"}
         </p>
       </section>
 
@@ -248,6 +286,24 @@ function EmptyResults({ view }: { view: "active" | "archive" }) {
 }
 
 function CourseStatusBadge({ status }: { status: CourseRowStatus }) {
+  if (status === "POLICY")
+    return <span className="badge badge-warn">รอครูยืนยันเกณฑ์</span>;
+  if (status === "REVIEW")
+    return <span className="badge badge-warn">อยู่ระหว่างตรวจสอบ</span>;
+  if (status === "CLOSED" || status === "LEFT")
+    return (
+      <span className="badge">
+        {status === "CLOSED" ? "ปิดวิชาโดยไม่ประกาศเกรด" : "ออกจากรายวิชาแล้ว"}
+      </span>
+    );
+  if (status === "PUBLISHED")
+    return <span className="badge badge-success">ประกาศเกรดแล้ว</span>;
+  if (status === "WITHDRAWN" || status === "PENDING")
+    return (
+      <span className="badge badge-warn">
+        {status === "WITHDRAWN" ? "ถอนประกาศเกรดแล้ว" : "รอครูประกาศเกรด"}
+      </span>
+    );
   if (status === "FINAL") {
     return <span className="badge badge-success">ประกาศครบแล้ว</span>;
   }

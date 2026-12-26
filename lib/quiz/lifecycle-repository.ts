@@ -1,3 +1,4 @@
+import { syncGrades } from "@/lib/scoring/grade-service";
 import { db } from "@/lib/db/client";
 import { audit } from "@/lib/audit/log";
 import { Conflict, Forbidden, NotFound } from "@/lib/errors";
@@ -366,6 +367,7 @@ export const prismaQuizLifecycleRepository: QuizLifecycleRepository = {
 
   async publishResults(command) {
     return db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "CourseOffering" WHERE id=${command.courseOfferingId} FOR NO KEY UPDATE`;
       const quiz = await tx.quiz.findFirst({
         where: {
           id: command.quizId,
@@ -492,6 +494,12 @@ export const prismaQuizLifecycleRepository: QuizLifecycleRepository = {
           publishedAt: command.now.toISOString(),
         },
       });
+      await syncGrades(
+        tx,
+        command.courseOfferingId,
+        command.actorUserId,
+        "เผยแพร่คะแนนแบบทดสอบ"
+      );
       return {
         id: quiz.id,
         status: quiz.status,

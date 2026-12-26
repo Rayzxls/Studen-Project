@@ -1,4 +1,5 @@
 import { ArchivedWorkLink } from "@/components/assignment/archive";
+import { gradesEnabled } from "@/lib/scoring/grade-service";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Archive, ChevronLeft } from "lucide-react";
@@ -109,6 +110,28 @@ export default async function TeacherArchivedCoursesPage() {
                       </div>
                     </dl>
                     <ArchivedWorkLink role="teacher" courseId={course.id} />
+                    {gradesEnabled() && (
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        <Link
+                          className="btn-secondary"
+                          href={`/teacher/courses/${course.id}/grade-review`}
+                        >
+                          ตรวจเกรดเดิม
+                        </Link>
+                        <Link
+                          className="btn-secondary"
+                          href={`/teacher/courses/${course.id}/scores/report`}
+                        >
+                          รายงาน PDF
+                        </Link>
+                        <a
+                          className="btn-secondary"
+                          href={`/teacher/courses/${course.id}/scores/export`}
+                        >
+                          ดาวน์โหลด CSV
+                        </a>
+                      </div>
+                    )}
                   </li>
                 );
               })}

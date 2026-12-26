@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { ZodError } from "zod";
 import { requireRole } from "@/lib/auth/guards";
-import { HttpError } from "@/lib/errors";
+import { HttpError, ValidationError } from "@/lib/errors";
 import {
   closeQuiz,
   createQuizDraft,
@@ -146,6 +146,8 @@ function parsePayload(formData: FormData): unknown {
 }
 
 function errorNotice(error: unknown): string {
+  if (error instanceof ValidationError && error.errors.fullScore)
+    return error.errors.fullScore;
   if (error instanceof ZodError) {
     return error.issues[0]?.message ?? "ข้อมูลแบบทดสอบไม่ถูกต้อง";
   }

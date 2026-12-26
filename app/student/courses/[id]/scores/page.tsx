@@ -1,8 +1,11 @@
 import { notFound, redirect } from "next/navigation";
 import { Award, FileText, Lock, ShieldCheck } from "lucide-react";
-import { assert } from "@/lib/auth/guards";
+import { assert, getValidSession } from "@/lib/auth/guards";
 import { getCourseOfferingForStudent } from "@/lib/course/queries";
 import { getOwnScoresForStudent } from "@/lib/scoring/queries";
+import { gradesEnabled, studentGrade } from "@/lib/scoring/grade-service";
+import { db } from "@/lib/db/client";
+import { resolveThresholds } from "@/lib/scoring/publication";
 import {
   scoreTotal,
   gradeFor,
@@ -29,6 +32,23 @@ export default async function StudentScoresPage({ params }: PageProps) {
   try {
     guard = await assert.isActiveCourseMember(id);
   } catch {
+    // Older bell and Push links can outlive a course. Only offer the
+    // student's own history; never open the closed gradebook itself.
+    const session = gradesEnabled() ? await getValidSession() : null;
+    if (session?.user.role === "STUDENT") {
+      const historical = await db.enrollment.findFirst({
+        where: {
+          studentId: session.user.id, // dependency-gate-allow(student-id-symbol-review): Enrollment FK to internal User.id for grade access and delivery
+          courseOfferingId: id,
+          OR: [
+            { removedAt: null, course: { archivedAt: { not: null } } },
+            { removedAt: { not: null }, scoreEntries: { some: {} } },
+          ],
+        },
+        select: { id: true },
+      });
+      if (historical) redirect("/student/terms?view=archive");
+    }
     redirect("/dashboard");
   }
 
@@ -58,7 +78,14 @@ export default async function StudentScoresPage({ params }: PageProps) {
   // Learning Results). Until then the running % renders with a
   // "กำลังอัปเดต" badge.
   const isComplete = totalItems > 0 && publishedItems === totalItems;
-  const grade = isComplete && percent !== null ? gradeFor(percent) : null;
+  const official = gradesEnabled()
+    ? await studentGrade(db, id, guard.session.user.id)
+    : null;
+  const grade = official
+    ? official.grade
+    : isComplete && percent !== null
+      ? gradeFor(percent)
+      : null;
   const hasAnyPublished = publishedItems > 0;
   const lockedItems = totalItems - publishedItems;
 
@@ -84,7 +111,7 @@ export default async function StudentScoresPage({ params }: PageProps) {
                 คะแนนรวมของวิชานี้
                 {hasAnyPublished && !isComplete && (
                   <span className="inline-flex rounded-full bg-orange-50 px-2 py-0.5 text-[11px] font-medium text-orange-700">
-                    กำลังอัปเดต
+                    {official ? "ยังมีรายการคะแนนร่าง" : "กำลังอัปเดต"}
                   </span>
                 )}
               </p>
@@ -138,11 +165,41 @@ export default async function StudentScoresPage({ params }: PageProps) {
             </div>
           )}
 
-          {hasAnyPublished && !isComplete && (
-            <p className="mt-3 text-xs text-black/50">
-              คิดจากคะแนนที่ครูประกาศแล้ว —
-              เกรดวิชาจะแสดงเมื่อครูประกาศครบทุกรายการ
-            </p>
+          {official ? (
+            <div className="mt-3 text-sm text-ink-soft">
+              <p>
+                {official.waitingPolicy
+                  ? "รอครูยืนยันเกณฑ์"
+                  : official.reviewing
+                    ? "อยู่ระหว่างตรวจสอบ"
+                    : official.state === "WITHDRAWN"
+                      ? "ถอนประกาศเกรดแล้ว"
+                      : grade === null
+                        ? "รอครูประกาศเกรด"
+                        : "เกรดที่ประกาศแล้ว"}{" "}
+                ·{" "}
+                {official.policy.rounding === "NONE"
+                  ? "ไม่ปัดเศษ"
+                  : "ปัดเศษ .5 ขึ้น"}
+              </p>
+              <p>
+                {official.waitingPolicy
+                  ? "ยังไม่มีเกรดจนกว่าครูจะยืนยันเกณฑ์เดิม"
+                  : official.needsPolicy
+                    ? "รอครูยืนยันเกณฑ์เดิม"
+                    : resolveThresholds(official.policy)
+                        .map((t) => `เกรด ${t.grade} ≥ ${t.minPercent}%`)
+                        .join(" · ")}
+              </p>
+            </div>
+          ) : (
+            hasAnyPublished &&
+            !isComplete && (
+              <p className="mt-3 text-xs text-black/50">
+                คิดจากคะแนนที่ครูประกาศแล้ว —
+                เกรดวิชาจะแสดงเมื่อครูประกาศครบทุกรายการ
+              </p>
+            )
           )}
 
           {/* Privacy affordance — L1 visibility made visible (PRODUCT.md

@@ -43,8 +43,12 @@ export async function submitScoreGridAction(
   if (!scoreItemId) return { error: "missing_score_item_id" };
 
   // Collect all value_<id> entries; pair with note_<id> if present.
-  const items: { enrollmentId: string; value: number; note: string | null }[] =
-    [];
+  const items: {
+    enrollmentId: string;
+    value: number;
+    note: string | null;
+    expectedVersion: string;
+  }[] = [];
   const fieldErrors: Record<string, string> = {};
   for (const [key, raw] of formData.entries()) {
     if (!key.startsWith("value_")) continue;
@@ -59,7 +63,12 @@ export async function submitScoreGridAction(
     }
     const noteRaw = formData.get(`note_${enrollmentId}`);
     const note = noteRaw ? String(noteRaw) : null;
-    items.push({ enrollmentId, value, note });
+    const expectedVersion = String(
+      formData.get(`version_${enrollmentId}`) ?? ""
+    );
+    if (!expectedVersion)
+      return { error: courseWriteError("stale_score_entry") };
+    items.push({ enrollmentId, value, note, expectedVersion });
   }
 
   if (Object.keys(fieldErrors).length > 0) return { fieldErrors };

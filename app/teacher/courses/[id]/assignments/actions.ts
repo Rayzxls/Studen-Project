@@ -50,7 +50,7 @@ export async function createAssignmentAction(
   // ADR-0024 — no weight field anymore; only fullScore when isScored.
   let fullScore: number | undefined;
   if (isScored) {
-    fullScore = Number.parseInt(fullScoreRaw, 10);
+    fullScore = Number(fullScoreRaw);
     if (!Number.isInteger(fullScore) || fullScore <= 0) {
       return { fieldErrors: { fullScore: "ระบุคะแนนเต็มเป็นจำนวนเต็มบวก" } };
     }
@@ -131,10 +131,7 @@ export async function updateAssignmentAction(
   };
 
   if (!wasScored && isScored) {
-    const fullScore = Number.parseInt(
-      String(formData.get("fullScore") ?? ""),
-      10
-    );
+    const fullScore = Number(formData.get("fullScore"));
     if (!Number.isInteger(fullScore) || fullScore <= 0) {
       return { fieldErrors: { fullScore: "ระบุคะแนนเต็มเป็นจำนวนเต็มบวก" } };
     }

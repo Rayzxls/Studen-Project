@@ -28,6 +28,8 @@ import {
  * surfaces validation errors.
  */
 export function ReviewPanel({
+  version,
+  currentNote,
   courseId,
   assignmentId,
   submissionId,
@@ -43,6 +45,8 @@ export function ReviewPanel({
   fullScore: number | null;
   isScoreItemPublished: boolean;
   currentValue: number | null;
+  version: string;
+  currentNote: string | null;
 }) {
   const [gradeState, gradeAction, grading] = useActionState<
     GradeSubmissionState,
@@ -62,6 +66,7 @@ export function ReviewPanel({
     <div className="space-y-4">
       {/* Primary — grade + mark graded + advance */}
       <form action={gradeAction} className="space-y-4">
+        <input type="hidden" name="version" value={version} />
         <input type="hidden" name="courseId" value={courseId} />
         <input type="hidden" name="assignmentId" value={assignmentId} />
         <input type="hidden" name="submissionId" value={submissionId} />
@@ -96,6 +101,7 @@ export function ReviewPanel({
               <input
                 type="text"
                 name="note"
+                defaultValue={currentNote ?? ""}
                 maxLength={200}
                 className="input mt-1"
                 placeholder="ไม่แสดงให้นักเรียน"

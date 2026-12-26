@@ -1,3 +1,4 @@
+import { syncGrades } from "@/lib/scoring/grade-service";
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db/client";
 import { audit } from "@/lib/audit/log";
@@ -86,6 +87,7 @@ export async function enrollByClassCode(params: {
 
   try {
     await db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "CourseOffering" WHERE id=${course.id} FOR NO KEY UPDATE`;
       const existing = await tx.enrollment.findUnique({
         where: {
           studentId_courseOfferingId: {
@@ -121,6 +123,13 @@ export async function enrollByClassCode(params: {
           userAgent: params.userAgent,
         });
         restored = true;
+        await syncGrades(
+          tx,
+          course.id,
+          params.studentUserId,
+          "กลับเข้ารายวิชา",
+          "JOIN"
+        );
         return;
       }
 
@@ -131,6 +140,13 @@ export async function enrollByClassCode(params: {
         },
         select: { id: true },
       });
+      await syncGrades(
+        tx,
+        course.id,
+        params.studentUserId,
+        "เข้ารายวิชา",
+        "JOIN"
+      );
       await audit(
         {
           actorId: params.studentUserId,

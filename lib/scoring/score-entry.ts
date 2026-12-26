@@ -1,3 +1,4 @@
+import { syncGrades } from "@/lib/scoring/grade-service";
 /**
  * ScoreEntry mutations — Phase 5 · ADR-0018 (edit-after-publish reason gate)
  *
@@ -11,13 +12,14 @@
 
 import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db/client";
-import { requireActiveCourse } from "@/lib/course/require-active";
+import { checkCell, lockScoreItemCourse } from "./score-write";
 import { audit } from "@/lib/audit/log";
 import { Conflict, Forbidden, NotFound, ValidationError } from "@/lib/errors";
 import { fanOutTargetedMany } from "@/lib/notification";
 import { NOTE_MAX, REASON_MAX, REASON_MIN, TX_OPTS } from "./constants";
 
 export interface ScoreEntryInput {
+  expectedVersion?: string;
   enrollmentId: string;
   /** Whole-number score, 0..fullScore (validated against the parent ScoreItem). */
   value: number;
@@ -35,6 +37,7 @@ export interface BulkUpsertResult {
  * for tests + per-cell API endpoints.
  */
 export async function upsertScoreEntry(params: {
+  expectedVersion?: string;
   scoreItemId: string;
   enrollmentId: string;
   value: number;
@@ -49,6 +52,7 @@ export async function upsertScoreEntry(params: {
     items: [
       {
         enrollmentId: params.enrollmentId,
+        expectedVersion: params.expectedVersion,
         value: params.value,
         note: params.note ?? null,
       },
@@ -102,6 +106,7 @@ export async function bulkUpsertScoreEntries(params: {
   }
 
   return db.$transaction(async (tx) => {
+    await lockScoreItemCourse(tx, params.scoreItemId);
     const scoreItem = await tx.scoreItem.findUnique({
       where: { id: params.scoreItemId },
       select: {
@@ -116,7 +121,6 @@ export async function bulkUpsertScoreEntries(params: {
     if (scoreItem.course.teacherId !== params.actorUserId) {
       throw new Forbidden("not_course_owner");
     }
-    await requireActiveCourse(tx, scoreItem.courseOfferingId);
 
     // Value range check against this item's fullScore.
     for (const item of params.items) {
@@ -140,7 +144,13 @@ export async function bulkUpsertScoreEntries(params: {
         removedAt: true,
         scoreEntries: {
           where: { scoreItemId: params.scoreItemId },
-          select: { id: true, value: true, note: true },
+          select: {
+            id: true,
+            value: true,
+            note: true,
+            editCount: true,
+            updatedAt: true,
+          },
           take: 1,
         },
       },
@@ -150,7 +160,11 @@ export async function bulkUpsertScoreEntries(params: {
         items: "พบ enrollmentId ที่ไม่ได้อยู่ในวิชานี้",
       });
     }
+    const versions = new Map(
+      params.items.map((i) => [i.enrollmentId, i.expectedVersion])
+    );
     for (const e of enrollments) {
+      checkCell(versions.get(e.id), e.scoreEntries[0]);
       if (e.removedAt !== null && e.scoreEntries.length === 0) {
         throw new Forbidden("cannot_score_removed_enrollment");
       }
@@ -281,6 +295,13 @@ export async function bulkUpsertScoreEntries(params: {
       });
     }
 
+    if (isPublished)
+      await syncGrades(
+        tx,
+        scoreItem.courseOfferingId,
+        params.actorUserId,
+        reasonTrimmed.length >= 5 ? reasonTrimmed : "บันทึกคะแนนรายคน"
+      );
     return { upserted: params.items.length, audited: triggersAudit };
   }, TX_OPTS);
 }
