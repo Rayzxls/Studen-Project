@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Forbidden } from "@/lib/errors";
 
 const mocks = vi.hoisted(() => ({
@@ -41,7 +41,13 @@ const quizContext = {
 };
 
 describe("Teacher report routes", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   beforeEach(() => {
+    // Legacy routes use ownsCourse. The publication case opts into the new guard.
+    vi.stubEnv("GRADE_PUBLICATION_ENABLED", "false");
     vi.clearAllMocks();
     mocks.ownsCourse.mockResolvedValue({
       session: { user: { id: "teacher-1", role: "TEACHER" } },
