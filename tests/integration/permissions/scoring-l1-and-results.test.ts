@@ -32,7 +32,7 @@ describe("getOwnScoresForStudent — L1 projection (Pattern 4)", () => {
       {
         courseOfferingId: ctx.courseOfferingId,
         name: "Final",
-        fullScore: 100,
+        fullScore: 90,
       },
       { actorUserId: ctx.teacherUserId }
     );
@@ -74,6 +74,27 @@ describe("getOwnScoresForStudent — L1 projection (Pattern 4)", () => {
     // numeric fields so we catch a real L1 leak but not the noise.
     expect(result.items[0]!.myValue).not.toBe(90);
     expect((result as unknown as { peers?: unknown[] }).peers).toBeUndefined();
+  });
+
+  it("rejects even an unpublished item over the remaining course budget", async () => {
+    await expect(
+      createScoreItem(
+        {
+          courseOfferingId: ctx.courseOfferingId,
+          name: "Over budget",
+          fullScore: 11,
+        },
+        { actorUserId: ctx.teacherUserId }
+      )
+    ).rejects.toMatchObject({
+      code: "validation_error",
+      errors: { fullScore: expect.stringContaining("100") },
+    });
+    expect(
+      await db.scoreItem.count({
+        where: { courseOfferingId: ctx.courseOfferingId },
+      })
+    ).toBe(1);
   });
 
   it("hides draft items from students entirely", async () => {
