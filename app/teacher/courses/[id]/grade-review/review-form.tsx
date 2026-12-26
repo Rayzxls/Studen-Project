@@ -36,6 +36,17 @@ export function ReviewForm({
       ).length,
     ],
   ];
+  if (!editable && !holds.length && !initial.history.length) {
+    return (
+      <div className="card-flat flex items-center gap-3 p-5" role="status">
+        <ClipboardCheck className="shrink-0 text-green-700" aria-hidden />
+        <div>
+          <h2 className="font-semibold">{view.course}</h2>
+          <p className="text-ink-soft">ไม่มีผลการเรียนที่ต้องตรวจสอบ</p>
+        </div>
+      </div>
+    );
+  }
   if (saved)
     return (
       <section role="status" className="card space-y-4 p-6">
@@ -70,7 +81,7 @@ export function ReviewForm({
         });
       }}
     >
-      <section className="rounded-2xl border border-blue-200 bg-blue-50 p-5 text-blue-950">
+      <section className="rounded-2xl border border-hairline bg-blue-50 p-5 text-blue-700">
         <h2 className="text-lg font-semibold">
           {view.course} · รุ่น {view.version}
         </h2>
@@ -89,7 +100,8 @@ export function ReviewForm({
         </p>
         {view.needsPolicy && (
           <p>
-            เกณฑ์เดิมไม่ครบ 8 ระดับ เกณฑ์ด้านล่างเป็นเพียงข้อเสนอจนกว่าจะยืนยัน
+            เกณฑ์ก่อนย้ายระบบไม่ครบ 8 ระดับ
+            เกณฑ์ด้านล่างเป็นเพียงข้อเสนอจนกว่าจะยืนยัน
           </p>
         )}
       </section>
@@ -204,10 +216,10 @@ export function ReviewForm({
           ))}
         </div>
       )}
-      <section className="card divide-y divide-slate-200 p-4">
+      <section className="card divide-y divide-hairline p-4">
         <h2 className="flex items-center gap-2 pb-3 font-semibold">
           <ClipboardCheck size={20} />
-          {preview ? "ผลจำลองก่อนยืนยัน" : "เปรียบเทียบข้อมูลเดิม"}
+          {preview ? "ผลจำลองก่อนยืนยัน" : "ตรวจสอบคะแนนและเกรด"}
         </h2>
         {view.rows.map((r) => (
           <article
@@ -230,9 +242,9 @@ export function ReviewForm({
             <dl className="grid grid-cols-3 gap-2 tabular-nums sm:grid-cols-5">
               {[
                 ["ได้ / เต็ม", r.possible ? r.earned + "/" + r.possible : "—"],
-                ["รายวิชาเดิม", grade(r.course)],
-                ["ประวัติเดิม", grade(r.history)],
-                ["ปัจจุบัน", grade(r.before)],
+                ["เกรดก่อนย้ายระบบ", grade(r.course)],
+                ["เกรดในประวัติ", grade(r.history)],
+                ["เกรดปัจจุบัน", grade(r.before)],
                 ["หลังยืนยัน", preview ? grade(r.after) : "—"],
               ].map(([k, v]) => (
                 <div key={k}>
@@ -253,7 +265,7 @@ export function ReviewForm({
         ))}
       </section>
       {error && (
-        <p role="alert" className="rounded-xl bg-red-50 p-3 text-red-800">
+        <p role="alert" className="rounded-xl bg-red-50 p-3 text-red-700">
           {error}
         </p>
       )}

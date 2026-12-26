@@ -57,9 +57,9 @@ export function CreateScoreItemForm({ courseId, remaining }: Props) {
         type="button"
         onClick={open}
         disabled={!remaining}
-        className="btn-primary btn-sm disabled:opacity-50"
+        className="inline-flex min-h-11 cursor-pointer items-center justify-center gap-1 rounded-xl bg-blue-700 px-4 text-sm font-semibold text-surface transition-colors hover:bg-blue-700/90 disabled:cursor-not-allowed disabled:bg-bg disabled:text-ink-soft motion-reduce:transition-none"
       >
-        <Plus className="mr-1 inline h-4 w-4" />
+        <Plus aria-hidden className="mr-1 inline h-4 w-4" />
         เพิ่มรายการคะแนน
       </button>
 

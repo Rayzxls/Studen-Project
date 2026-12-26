@@ -1,8 +1,16 @@
 "use client";
 
+import { GradeSnapshot, ScoreSources } from "./grade-snapshot";
 import { useMemo, useState } from "react";
 import type { GradeCommand, GradeState } from "@/lib/scoring/grade-service";
-import { ChartColumn, RotateCcw, SlidersHorizontal } from "lucide-react";
+import {
+  ChartColumn,
+  RotateCcw,
+  SlidersHorizontal,
+  Users,
+  Send,
+  History,
+} from "lucide-react";
 import {
   previewPublication,
   standardPolicy,
@@ -22,6 +30,7 @@ type NamedBoard = {
   rows: readonly (Board["rows"][number] & { name: string })[];
 };
 const tabs = ["ตั้งค่า", "ผลการเรียน", "ประกาศ", "ประวัติ"];
+const tabIcons = [SlidersHorizontal, Users, Send, History];
 const levels = [...DEFAULT_GRADE_THRESHOLDS].reverse();
 const field =
   "min-h-11 rounded-xl border border-hairline-strong bg-surface px-3 text-base text-ink focus:outline-2 focus:outline-blue-500";
@@ -41,7 +50,8 @@ const actions: Record<string, string> = {
   RESTORE: "คืนเกณฑ์",
   RECALCULATE: "คำนวณใหม่",
   JOIN: "นักเรียนเข้าร่วม",
-  LEGACY: "นำเข้าผลเดิม",
+  LEGACY: "เริ่มใช้ระบบเกรด",
+  REVIEW: "ยืนยันผลการเรียน",
 };
 type Live = Omit<
   GradeState,
@@ -119,6 +129,7 @@ export function GradeWorkspace({
   const ready = sim && !sim.blocked && sim.rows.length > 0;
   const blocker =
     sim && publicationBlocker(sim, { reason, acknowledgedDrafts: ack });
+  const drafts = board.items.filter((i) => i.publishedAt === null);
   const published = board.items.filter((i) => i.publishedAt !== null);
   function reset() {
     setRestore(null);
@@ -169,48 +180,65 @@ export function GradeWorkspace({
     }
   }
   return (
-    <section className="min-w-0 space-y-4 text-sm text-ink tabular-nums">
-      <header className="card space-y-4 p-4 sm:p-6">
-        <div className="flex flex-wrap items-center gap-3">
-          <h2 className="text-xl font-semibold">จัดการเกรด</h2>
-          <span className="rounded-full bg-blue-50 px-3 py-1 font-medium text-blue-700">
-            {!live
-              ? "จำลองเท่านั้น"
-              : live.published
-                ? "ประกาศแล้ว"
-                : live.history[0]?.state === "WITHDRAWN"
-                  ? "ถอนประกาศแล้ว"
-                  : "ยังไม่ประกาศ"}
-          </span>
-        </div>
-        <p className="text-ink-soft">
-          {live
-            ? "ดูผลจำลองก่อนยืนยันในแท็บประกาศ การแก้เกณฑ์หลังประกาศจะอัปเดตผลนักเรียนทันทีเมื่อบันทึก"
-            : "นักเรียนไม่เห็นผลจำลอง ระบบยังไม่บันทึกหรือประกาศเกรด เมื่อโหลดหน้าใหม่ค่าจะกลับเป็นมาตรฐาน"}
-        </p>
-        <nav
-          aria-label="จัดการเกรด"
-          className="grid grid-cols-2 gap-1 rounded-2xl bg-bg p-1 sm:grid-cols-4"
-        >
-          {tabs.map((t) => (
-            <button
-              type="button"
-              key={t}
-              aria-pressed={tab === t}
-              onClick={() => {
-                if (t === "ตั้งค่า") setRestore(null);
-                setTab(t);
-              }}
+    <section className="min-w-0 space-y-4 text-sm text-ink tabular-nums [&_button:enabled]:cursor-pointer">
+      <header className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <div className="flex flex-wrap items-center gap-3">
+            <h2 className="text-2xl font-semibold tracking-tight">
+              จัดการเกรด
+            </h2>
+            <span
               className={
-                "min-h-11 cursor-pointer rounded-xl px-2 font-medium transition-colors " +
-                (tab === t
-                  ? "bg-surface text-blue-700 shadow-sm"
-                  : "text-ink-soft hover:bg-surface")
+                "rounded-full px-3 py-1 text-xs font-medium " +
+                (live?.published
+                  ? "bg-green-50 text-green-700"
+                  : "bg-blue-50 text-blue-700")
               }
             >
-              {t}
-            </button>
-          ))}
+              {!live
+                ? "จำลองเท่านั้น"
+                : live.published
+                  ? "ประกาศแล้ว"
+                  : live.history[0]?.state === "WITHDRAWN"
+                    ? "ถอนประกาศแล้ว"
+                    : "ยังไม่ประกาศ"}
+            </span>
+          </div>
+          <p className="mt-1 text-ink-soft">
+            {live
+              ? live.published
+                ? "เมื่อบันทึกเกณฑ์ใหม่ นักเรียนจะเห็นผลที่เปลี่ยนทันที"
+                : "นักเรียนยังไม่เห็นผลจำลอง บันทึกเกณฑ์ได้ที่ “ประกาศ”"
+              : "จำลองเท่านั้น เมื่อโหลดหน้าใหม่ค่าจะกลับเป็นมาตรฐาน"}
+          </p>
+        </div>
+        <nav
+          aria-label="จัดการเกรด"
+          className="grid w-full grid-cols-2 gap-1 rounded-2xl border border-hairline bg-surface p-1 sm:w-auto sm:grid-cols-4"
+        >
+          {tabs.map((t, i) => {
+            const Icon = tabIcons[i];
+            return (
+              <button
+                type="button"
+                key={t}
+                aria-pressed={tab === t}
+                onClick={() => {
+                  if (t === "ตั้งค่า") setRestore(null);
+                  setTab(t);
+                }}
+                className={
+                  "flex items-center gap-2 justify-center min-h-11 cursor-pointer rounded-xl px-3 font-medium transition-colors motion-reduce:transition-none " +
+                  (tab === t
+                    ? "bg-blue-50 text-blue-700"
+                    : "text-ink-soft hover:bg-bg")
+                }
+              >
+                <Icon size={17} aria-hidden />
+                {t}
+              </button>
+            );
+          })}
         </nav>
       </header>
       {tab === "ประวัติ" ? (
@@ -266,109 +294,175 @@ export function GradeWorkspace({
         </div>
       ) : (
         <>
-          <div className="flex flex-wrap gap-x-3 gap-y-1 px-2 text-ink-soft">
-            <span>
-              ใช้คะแนนที่เผยแพร่แล้ว {published.length}/{board.items.length}{" "}
-              รายการ
-            </span>
-            <span>
-              เต็ม {published.reduce((s, i) => s + i.fullScore, 0)} คะแนน
-            </span>
-            <span>ช่องว่างคิดเป็น 0</span>
-          </div>
-          {sim && sim.drafts.length > 0 && (
-            <p className="break-words rounded-xl bg-orange-50 p-3 text-orange-700">
-              ไม่นำฉบับร่าง {sim.drafts.length} รายการมาคิด:{" "}
-              {sim.drafts.map((d) => d.name).join(" · ")}
-            </p>
+          {tab !== "ตั้งค่า" && (
+            <ScoreSources published={published} drafts={drafts} />
           )}
-          <div
-            className={
-              tab === "ตั้งค่า"
-                ? "grid gap-4 lg:grid-cols-[minmax(0,4fr)_minmax(0,6fr)]"
-                : "space-y-4"
-            }
-          >
-            {tab === "ตั้งค่า" && (
-              <div className="card min-w-0 space-y-4 p-4 sm:p-5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="flex items-center gap-2 text-base font-semibold">
-                    <SlidersHorizontal size={18} />
+          {tab === "ตั้งค่า" && (
+            <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.55fr)_minmax(340px,1fr)]">
+              <div className="card-flat min-w-0 space-y-4 border border-hairline p-4 sm:p-5">
+                <div className="flex flex-wrap items-center justify-between gap-x-3">
+                  <h3 className="flex items-center gap-2 text-lg font-semibold">
+                    <ChartColumn
+                      size={21}
+                      aria-hidden
+                      className="text-blue-700"
+                    />
                     เกณฑ์ตัดเกรด
                   </h3>
                   <button
                     type="button"
                     onClick={reset}
-                    className="flex min-h-11 cursor-pointer items-center gap-1 text-blue-700 hover:underline"
+                    className="flex min-h-11 cursor-pointer items-center gap-2 text-blue-700 hover:underline"
                   >
-                    <RotateCcw size={15} />
+                    <RotateCcw size={15} aria-hidden />
                     คืนค่ามาตรฐาน
                   </button>
                 </div>
-                <fieldset className="flex flex-wrap gap-x-5">
-                  <legend className="sr-only">รูปแบบเกณฑ์</legend>
-                  {["มาตรฐาน", "กำหนดเอง"].map((s, i) => (
-                    <label
-                      key={s}
-                      className="flex min-h-11 cursor-pointer items-center gap-2"
-                    >
-                      <input
-                        type="radio"
-                        name="policy"
-                        checked={custom === !!i}
-                        onChange={() => setCustom(!!i)}
-                      />
-                      {s}
-                    </label>
-                  ))}
-                </fieldset>
-                <p id="bound-hint" className="text-ink-soft">
-                  ร้อยละขั้นต่ำของแต่ละเกรด ใช้จำนวนเต็ม 0–100 เรียงจากน้อยไปมาก
-                  ห้ามซ้ำ
-                </p>
-                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-2 xl:grid-cols-4">
-                  {levels.map(({ grade }, i) => (
-                    <label className="grid min-w-0 gap-1" key={grade}>
-                      เกรด {grade}
-                      <input
-                        aria-describedby="bound-hint"
-                        aria-invalid={invalid[i]}
+                <div className="grid items-start gap-3 sm:grid-cols-2">
+                  <fieldset className="w-full min-w-0">
+                    <legend className="mb-2 font-medium">รูปแบบเกณฑ์</legend>
+                    <div className="grid grid-cols-2 rounded-xl bg-bg p-1">
+                      {["มาตรฐาน", "กำหนดเอง"].map((s, i) => (
+                        <label
+                          key={s}
+                          className={
+                            "flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-lg px-2 font-medium focus-within:outline-2 focus-within:outline-blue-700 sm:px-4 " +
+                            (custom === !!i
+                              ? "bg-surface text-blue-700 shadow-sm"
+                              : "text-ink-soft")
+                          }
+                        >
+                          <input
+                            className="sr-only"
+                            type="radio"
+                            name="policy"
+                            checked={custom === !!i}
+                            onChange={() => setCustom(!!i)}
+                          />
+                          {s}
+                        </label>
+                      ))}
+                    </div>
+                  </fieldset>
+                  <div className="min-w-0 flex-1 basis-64 sm:max-w-sm">
+                    <label className="grid gap-2 font-medium">
+                      วิธีปัดเศษ
+                      <select
                         className={
                           field +
-                          " w-full min-w-0 disabled:bg-bg aria-invalid:border-red-700"
+                          " w-full min-w-0 cursor-pointer sm:max-w-sm min-h-13"
                         }
-                        inputMode="numeric"
-                        disabled={!i || !custom}
-                        value={values[i]}
-                        onChange={(e) =>
-                          setBounds(
-                            bounds.map((v, j) => (i === j ? e.target.value : v))
-                          )
-                        }
-                      />
+                        value={round ? "HALF_UP" : "NONE"}
+                        onChange={(e) => setRound(e.target.value === "HALF_UP")}
+                      >
+                        <option value="NONE">ไม่ปัดเศษ</option>
+                        <option value="HALF_UP">
+                          ปัดเป็นจำนวนเต็ม (.5 ขึ้น)
+                        </option>
+                      </select>
                     </label>
-                  ))}
+                  </div>
                 </div>
-                <label className="grid gap-2 font-medium">
-                  วิธีปัดเศษ
-                  <select
-                    className={field + " w-full cursor-pointer"}
-                    value={round ? "HALF_UP" : "NONE"}
-                    onChange={(e) => setRound(e.target.value === "HALF_UP")}
-                  >
-                    <option value="NONE">ไม่ปัดเศษ</option>
-                    <option value="HALF_UP">ปัดเป็นจำนวนเต็ม (.5 ขึ้น)</option>
-                  </select>
-                </label>
-                <p className="text-ink-soft">
-                  {round
-                    ? "79.49% → 79% และ 79.50% → 80%"
-                    : "ใช้ร้อยละจริง เช่น 79.50% ยังไม่ถึง 80%"}{" "}
-                  โดยไม่เปลี่ยนคะแนนดิบ
+                <p id="bound-hint" className="text-ink-soft">
+                  {custom
+                    ? "กรอกร้อยละขั้นต่ำ 0–100 ไม่ซ้ำกัน"
+                    : "เกรด 4 เริ่มที่ 80%"}{" "}
+                  · {round ? "79.50% ปัดเป็น 80%" : "ใช้ร้อยละจริงโดยไม่ปัดเศษ"}
                 </p>
+                <div className="overflow-hidden rounded-xl border border-hairline">
+                  <div className="grid grid-cols-[18%_36%_1fr] items-center gap-1 bg-bg px-3 py-3 text-xs font-medium text-ink-soft sm:grid-cols-[16%_24%_1fr] sm:px-5 sm:text-sm">
+                    <span>เกรด</span>
+                    <span>ขั้นต่ำ (%)</span>
+                    <span className="text-right sm:text-left">
+                      จำนวนนักเรียน
+                    </span>
+                  </div>
+                  {DEFAULT_GRADE_THRESHOLDS.map(({ grade }, index) => {
+                    const i = levels.length - 1 - index;
+                    const d = ready
+                      ? sim?.distribution.find((row) => row.grade === grade)
+                      : null;
+                    return (
+                      <div
+                        key={grade}
+                        className="grid grid-cols-[18%_36%_1fr] items-center gap-1 border-t border-hairline px-3 py-1.5 hover:bg-bg/60 sm:grid-cols-[16%_24%_1fr] sm:px-5"
+                      >
+                        <label
+                          className={
+                            "flex min-h-8 w-10 items-center justify-center rounded-lg font-semibold " +
+                            (d?.count
+                              ? "bg-blue-50 text-blue-700"
+                              : "bg-bg text-ink")
+                          }
+                          htmlFor={"threshold-" + i}
+                        >
+                          <span className="sr-only">เกรด </span>
+                          {grade}
+                        </label>
+                        <div className="flex min-w-0 items-center gap-0.5">
+                          <input
+                            id={"threshold-" + i}
+                            aria-describedby="bound-hint"
+                            aria-invalid={invalid[i]}
+                            inputMode="numeric"
+                            className={
+                              field +
+                              " w-16 min-w-0 px-1! text-center font-medium disabled:min-h-8 disabled:px-0 disabled:text-center disabled:border-transparent disabled:bg-transparent disabled:text-ink disabled:opacity-100 aria-invalid:border-red-700"
+                            }
+                            disabled={!i || !custom}
+                            value={values[i]}
+                            onChange={(e) =>
+                              setBounds(
+                                bounds.map((v, j) =>
+                                  i === j ? e.target.value : v
+                                )
+                              )
+                            }
+                          />
+                        </div>
+                        <div className="flex items-center justify-end gap-2">
+                          <div
+                            aria-hidden
+                            className="h-2 flex-1 overflow-hidden rounded-full bg-hairline/70"
+                          >
+                            <div
+                              className="h-full rounded-full bg-blue-500"
+                              style={{ width: (d?.percent ?? 0) + "%" }}
+                            />
+                          </div>
+                          <span
+                            className={
+                              "min-w-10 text-right sm:min-w-20 " +
+                              (d?.count
+                                ? "font-semibold text-blue-700"
+                                : "text-ink-soft")
+                            }
+                          >
+                            {d ? d.count + " คน" : "—"}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
-            )}
-
+              <aside className="min-w-0 space-y-4 max-lg:row-start-1 lg:sticky lg:top-20">
+                {ready && sim && (
+                  <GradeSnapshot
+                    preview={sim}
+                    published={!!live?.published}
+                    onView={() => setTab("ผลการเรียน")}
+                  />
+                )}
+                <ScoreSources
+                  published={published}
+                  drafts={drafts}
+                  preview={sim}
+                />
+              </aside>
+            </div>
+          )}
+          <div>
             {!sim ? (
               <p role="alert" className="card h-fit p-5 text-red-700">
                 {bad
@@ -381,8 +475,8 @@ export function GradeWorkspace({
                   ? "ยังไม่มีคะแนนที่เผยแพร่ให้คำนวณ"
                   : "ยังไม่มีนักเรียนในรายวิชา"}
               </p>
-            ) : (
-              <div className="card min-w-0 space-y-4 p-4 sm:p-5">
+            ) : tab === "ตั้งค่า" ? null : (
+              <div className="card-flat min-w-0 space-y-4 p-4 sm:p-5">
                 <h3 className="flex items-center gap-2 text-base font-semibold">
                   <ChartColumn size={19} />
                   ผลจำลอง · {sim.rows.length} คน
@@ -397,7 +491,7 @@ export function GradeWorkspace({
                 <div
                   aria-live="polite"
                   aria-atomic="true"
-                  className="grid grid-cols-3 gap-2 text-center"
+                  className="flex flex-wrap gap-2 text-center"
                 >
                   {(
                     [
@@ -414,40 +508,25 @@ export function GradeWorkspace({
                       ["เท่าเดิม", sim.counts.unchanged, "bg-bg text-ink"],
                     ] as const
                   ).map(([label, n, color]) => (
-                    <div key={label} className={"rounded-xl py-3 " + color}>
+                    <div
+                      key={label}
+                      className={"min-w-20 flex-1 rounded-xl py-3 " + color}
+                    >
                       {label}{" "}
                       <strong className="block text-xl font-semibold">
                         {n} คน
                       </strong>
                     </div>
                   ))}
+                  {sim.counts.first > 0 && (
+                    <div className="min-w-20 flex-1 rounded-xl bg-bg py-3">
+                      ยังไม่มีผลเทียบ
+                      <strong className="block text-xl">
+                        {sim.counts.first} คน
+                      </strong>
+                    </div>
+                  )}
                 </div>
-                {tab === "ตั้งค่า" && (
-                  <>
-                    <h4 className="font-medium">จำนวนนักเรียนแยกตามเกรด</h4>
-                    <ul className="space-y-2">
-                      {sim.distribution.map((d) => (
-                        <li className="flex items-center gap-3" key={d.grade}>
-                          <span className="w-16">เกรด {d.grade}</span>
-                          <div className="h-3 flex-1 overflow-hidden rounded-full bg-bg">
-                            <div
-                              className="h-full rounded-full bg-blue-500"
-                              style={{ width: d.percent + "%" }}
-                            />
-                          </div>
-                          <span className="w-16 text-right">{d.count} คน</span>
-                        </li>
-                      ))}
-                    </ul>
-                    <button
-                      type="button"
-                      className="btn-primary w-full cursor-pointer"
-                      onClick={() => setTab("ผลการเรียน")}
-                    >
-                      ดูผลรายคน
-                    </button>
-                  </>
-                )}
                 {tab === "ผลการเรียน" && (
                   <>
                     <div className="flex flex-wrap items-center gap-3">
@@ -506,15 +585,14 @@ export function GradeWorkspace({
                                 previousGrade: g,
                                 marks,
                               }) =>
-                                r &&
-                                g !== null && (
+                                r && (
                                   <tr
                                     className="border-b border-hairline hover:bg-bg"
                                     key={id}
                                   >
                                     <th
                                       scope="row"
-                                      className="p-2 text-left font-medium"
+                                      className="max-w-60 p-2 text-left font-medium [overflow-wrap:anywhere]"
                                     >
                                       {names.get(id)}
                                       <details className="text-xs font-normal text-ink-soft">
@@ -535,16 +613,18 @@ export function GradeWorkspace({
                                     </td>
                                     <td>{percent(r.rawPercent)}</td>
                                     <td>{percent(r.gradePercent)}</td>
-                                    <td>{g}</td>
+                                    <td>{g ?? "—"}</td>
                                     <td className="font-semibold text-blue-700">
                                       {r.grade}
                                     </td>
                                     <td className="pr-2">
-                                      {g === r.grade
-                                        ? "เท่าเดิม"
-                                        : g < r.grade
-                                          ? "เพิ่มขึ้น"
-                                          : "ลดลง"}
+                                      {g === null
+                                        ? "ยังไม่มีผลเทียบ"
+                                        : g === r.grade
+                                          ? "เท่าเดิม"
+                                          : g < r.grade
+                                            ? "เพิ่มขึ้น"
+                                            : "ลดลง"}
                                     </td>
                                   </tr>
                                 )
@@ -637,7 +717,7 @@ export function GradeWorkspace({
                 {revised ? (
                   <button
                     type="button"
-                    className="btn-primary"
+                    className="btn-primary bg-blue-700 text-surface hover:bg-blue-700/90"
                     disabled={
                       pending ||
                       !sim ||
@@ -656,7 +736,7 @@ export function GradeWorkspace({
                   !live.published && (
                     <button
                       type="button"
-                      className="btn-primary"
+                      className="btn-primary bg-blue-700 text-surface hover:bg-blue-700/90"
                       disabled={
                         pending || !ready || blocker === "confirm_drafts"
                       }
