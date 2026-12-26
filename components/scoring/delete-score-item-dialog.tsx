@@ -129,13 +129,13 @@ export function DeleteScoreItemDialog({
           {isPublished && (
             <div className="mb-4">
               <label
-                htmlFor="reason"
+                htmlFor={`delete-reason-${scoreItemId}`}
                 className="mb-1.5 block text-xs font-medium text-black/60"
               >
                 เหตุผลในการลบ (จำเป็น)
               </label>
               <textarea
-                id="reason"
+                id={`delete-reason-${scoreItemId}`}
                 name="reason"
                 rows={3}
                 required

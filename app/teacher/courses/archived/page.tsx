@@ -1,4 +1,5 @@
 import { ArchivedWorkLink } from "@/components/assignment/archive";
+import { db } from "@/lib/db/client";
 import { gradesEnabled } from "@/lib/scoring/grade-service";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -27,6 +28,24 @@ export default async function TeacherArchivedCoursesPage() {
 
   const courses = await listArchivedTeacherCourses(session.user.id);
 
+  // Only show the exception path for courses with unresolved results.
+  const needsReview = new Set(
+    gradesEnabled() && courses.length
+      ? (
+          await db.$queryRaw<{ id: string }[]>`
+          SELECT i."courseOfferingId" AS id FROM "GradeLegacyImport" i
+          WHERE i."courseOfferingId" = ANY(${courses.map((c) => c.id)}::text[])
+          AND EXISTS (
+            SELECT 1 FROM jsonb_array_elements_text(i.snapshot->'conflicts') AS conflict(member)
+            WHERE NOT EXISTS (
+              SELECT 1 FROM "GradeReview" g JOIN "GradeRevision" r ON r.id=g."revisionId"
+              WHERE r."courseOfferingId"=i."courseOfferingId" AND conflict.member=ANY(g.resolved)
+            )
+          )
+        `
+        ).map((r) => r.id)
+      : []
+  );
   return (
     <div className="min-h-screen bg-bg">
       <TopNav session={session} />
@@ -112,12 +131,14 @@ export default async function TeacherArchivedCoursesPage() {
                     <ArchivedWorkLink role="teacher" courseId={course.id} />
                     {gradesEnabled() && (
                       <div className="mt-3 flex flex-wrap gap-2">
-                        <Link
-                          className="btn-secondary"
-                          href={`/teacher/courses/${course.id}/grade-review`}
-                        >
-                          ตรวจเกรดเดิม
-                        </Link>
+                        {needsReview.has(course.id) && (
+                          <Link
+                            className="btn-secondary text-orange-700"
+                            href={`/teacher/courses/${course.id}/grade-review`}
+                          >
+                            ตรวจสอบผลการเรียนที่ไม่ตรงกัน
+                          </Link>
+                        )}
                         <Link
                           className="btn-secondary"
                           href={`/teacher/courses/${course.id}/scores/report`}

@@ -61,7 +61,11 @@ export function PublishScoreItemDialog({
 
   return (
     <>
-      <button type="button" onClick={open} className="btn-primary btn-sm">
+      <button
+        type="button"
+        onClick={open}
+        className="btn-secondary btn-sm rounded-xl text-blue-700"
+      >
         <CheckCircle2 className="mr-1 inline h-4 w-4" />
         เผยแพร่
       </button>

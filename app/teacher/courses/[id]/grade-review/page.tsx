@@ -27,13 +27,13 @@ export default async function GradeReviewPage({
         }
         className="text-sm text-blue-700 hover:underline"
       >
-        ← กลับไปรายวิชา
+        ← {view?.archived || !view ? "กลับวิชาที่เก็บถาวร" : "กลับสมุดคะแนน"}
       </Link>
-      <h1 className="text-2xl font-bold">ตรวจเกรดเดิม</h1>
+      <h1 className="text-2xl font-bold">ตรวจสอบผลการเรียน</h1>
       {view ? (
         <ReviewForm key={id} courseId={id} initial={view} />
       ) : (
-        <p>รายวิชานี้ยังไม่มีข้อมูลเกรดเก่าที่นำเข้ามาตรวจสอบ</p>
+        <p>รายวิชานี้ไม่มีข้อมูลที่ต้องตรวจสอบ</p>
       )}
     </main>
   );
