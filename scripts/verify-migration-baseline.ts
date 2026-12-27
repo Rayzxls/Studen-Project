@@ -38,7 +38,9 @@ const RAW_SQL_PATH = resolve(
 // CourseRewardTierRevision, and CourseRewardClaim (ADR-0056).
 // 50 → 55 adds GradeRevision, GradeResult, GradeNoticeOutbox,
 // GradeLegacyImport and GradeReview (publication and legacy review).
-const EXPECTED_TABLE_COUNT = 55;
+// 55 → 59 adds CourseRewardLegacyFloor, CourseRewardEvent,
+// CourseRewardNotice and CourseRewardWatch (course reward lifecycle).
+const EXPECTED_TABLE_COUNT = 59;
 const VERIFIER_ADVISORY_LOCK_ID = "68434670120260802";
 
 type CommandResult = SpawnSyncReturns<string>;

@@ -14,7 +14,7 @@ END $$;
 INSERT INTO "User"(id,role,identifier,"passwordHash","updatedAt")
 VALUES ('peer','STUDENT','qa-peer','fixture',now());
 INSERT INTO "Student"("userId","firstName","lastName") VALUES ('peer','Peer','QA');
-INSERT INTO "Enrollment"(id,"studentId","courseOfferingId") VALUES ('peer-e','peer','l');
+INSERT INTO "Enrollment"(id,"studentId","courseOfferingId") VALUES ('peer-e','peer','l'); -- dependency-gate-allow(student-id-symbol-review): internal Enrollment FK to User.id
 INSERT INTO "CourseRewardClaim"(id,"tierId","enrollmentId","snapshotTierTitle","snapshotTierRequiredScore",
   "snapshotTierVersion","snapshotScorePercent","snapshotEarnedScore","snapshotPublishedFullScore",
   "requestedAt","updatedAt",basis,"rowVersion")

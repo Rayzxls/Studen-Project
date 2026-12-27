@@ -2,12 +2,13 @@
 BEGIN;
 SET LOCAL lock_timeout = '3s';
 SET LOCAL statement_timeout = '45s';
-SET LOCAL search_path = public, pg_catalog;
+-- Keep Prisma's target schema, including the disposable baseline schema.
+SELECT pg_catalog.set_config('search_path', quote_ident(current_schema()) || ', pg_temp', true);
 LOCK TABLE "CourseRewardTier", "CourseRewardTierRevision", "CourseRewardClaim"
   IN ACCESS EXCLUSIVE MODE;
 DO $$
 BEGIN
-  IF to_regclass('public."GradeReview"') IS NULL THEN RAISE EXCEPTION 'wrong baseline'; END IF;
+  IF to_regclass('"GradeReview"') IS NULL THEN RAISE EXCEPTION 'wrong baseline'; END IF;
   IF EXISTS (
     SELECT FROM "CourseRewardClaim" c JOIN "Enrollment" e ON e.id=c."enrollmentId"
     JOIN "CourseRewardTier" t ON t.id=c."tierId"
