@@ -40,7 +40,7 @@ vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 
 let ctx: TestCourseContext;
 beforeEach(async () => {
-  ctx = await setupTestCourse();
+  ctx = await setupTestCourse("RewardPeer");
   vi.stubEnv("COURSE_REWARD_MILESTONES_ENABLED", "1");
   vi.stubEnv("COURSE_REWARD_MILESTONES_MUTATIONS_ENABLED", "1");
   for (const k of [

@@ -39,7 +39,9 @@ function rnd() {
  * The CourseOffering is standalone. Tests must not depend on retired
  * Admin-managed school setup entities.
  */
-export async function setupTestCourse(): Promise<TestCourseContext> {
+export async function setupTestCourse(
+  peerFirstName = "Bob"
+): Promise<TestCourseContext> {
   assertIsolatedTestDatabase();
   const passwordHash = await passwordHashPromise;
   const prefix = rnd();
@@ -97,7 +99,7 @@ export async function setupTestCourse(): Promise<TestCourseContext> {
       role: "STUDENT",
       student: {
         create: {
-          firstName: "Bob",
+          firstName: peerFirstName,
           lastName: "Tester",
         },
       },

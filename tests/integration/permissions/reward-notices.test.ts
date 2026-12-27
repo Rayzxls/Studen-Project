@@ -22,7 +22,7 @@ vi.mock("next/server", async (importOriginal) => ({
 }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 async function fixture() {
-  const context = await setupTestCourse();
+  const context = await setupTestCourse("RewardPeer");
   const {
     courseOfferingId: id,
     teacherUserId: teacher,

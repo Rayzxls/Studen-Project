@@ -72,8 +72,8 @@ function legacyRequest(tierId: string, enrollmentId: string) {
 async function coursePair() {
   if (hasMigratedFixtures)
     return { student: "s", legacy: "l", current: "c", pending: "p" };
-  const legacy = await setupTestCourse();
-  const current = await setupTestCourse();
+  const legacy = await setupTestCourse("RewardPeer");
+  const current = await setupTestCourse("RewardPeer");
   const student = legacy.studentUserId;
   const score = async (
     course: TestCourseContext,
@@ -139,7 +139,7 @@ describeReward("Course Score Milestone permissions and claim lifecycle", () => {
   let enrollmentId: string;
 
   beforeEach(async () => {
-    ctx = await setupTestCourse();
+    ctx = await setupTestCourse("RewardPeer");
     const enrollment = await enrollStudent(
       ctx.courseOfferingId,
       ctx.studentUserId

@@ -24,7 +24,7 @@ import { enrollStudent, setupTestCourse } from "./_fixtures";
 
 async function fixture() {
   const { courseOfferingId, teacherUserId, studentUserId, otherStudentUserId } =
-    await setupTestCourse();
+    await setupTestCourse("RewardPeer");
   const { id: enrollmentId } = await enrollStudent(
     courseOfferingId,
     studentUserId

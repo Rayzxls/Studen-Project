@@ -21,7 +21,7 @@ itReward(
       otherTeacherUserId,
       studentUserId,
       otherStudentUserId,
-    } = await setupTestCourse();
+    } = await setupTestCourse("RewardPeer");
     const env = {
       COURSE_REWARD_MILESTONES_ENABLED: "1",
       COURSE_REWARD_MILESTONES_MUTATIONS_ENABLED: "1",
