@@ -16,6 +16,8 @@ describe("tierFor — per-action default tier", () => {
       "PASSWORD_RESET_BY_OTHER",
       "ROLE_CHANGE",
       "USER_LOCKED",
+      "ACCOUNT_SUSPENDED",
+      "ACCOUNT_REACTIVATED",
       "USER_ANONYMIZED",
       "COURSE_MEMBER_REMOVED",
       "SESSION_CANCELLED",

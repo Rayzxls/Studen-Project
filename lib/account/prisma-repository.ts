@@ -61,7 +61,9 @@ function createTransactionPort(
     updateUser: async ({ userId, accountStatus, isActive }) => {
       await tx.user.update({
         where: { id: userId },
-        data: { accountStatus, isActive },
+        // UserSession revocation alone cannot invalidate stateless NextAuth
+        // JWTs. Rotate on reactivation too, including for legacy suspensions.
+        data: { accountStatus, isActive, sessionVersion: { increment: 1 } },
       });
     },
     revokeActiveSessions: async ({ userId, revokedAt }) => {

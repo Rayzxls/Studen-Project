@@ -23,7 +23,8 @@ import {
 import { requireRole } from "@/lib/auth/guards";
 import { getCourseOfferingForTeacher } from "@/lib/course/queries";
 import { db } from "@/lib/db/client";
-import { gradeForCourseOffering, scoreTotal } from "@/lib/scoring/calc";
+import { courseScoreMetrics } from "@/lib/dashboard/scores";
+import { activeScoreItem } from "@/lib/publishing/visibility";
 import { formatPercent } from "@/lib/scoring/format";
 import { CourseShell } from "@/components/course/course-shell";
 import {
@@ -60,10 +61,7 @@ export default async function ScoresListPage({
     db.scoreItem.findMany({
       where: {
         courseOfferingId: id,
-        OR: [
-          { assignment: null },
-          { assignment: { deletedAt: null, cancelledAt: null } },
-        ],
+        ...activeScoreItem,
       },
       select: {
         id: true,
@@ -315,20 +313,15 @@ export default async function ScoresListPage({
                     const entryByItem = new Map(
                       entries.map((entry) => [entry.scoreItemId, entry.value])
                     );
-                    const scoreSum = publishedItems.reduce((sum, item) => {
-                      if (item.fullScore <= 0) return sum;
-                      return sum + (entryByItem.get(item.id) ?? 0);
-                    }, 0);
-                    const frozen = formerScoreTotals(state, enrollment);
-                    const percent =
-                      frozen === undefined
-                        ? scoreTotal(items, entries)
-                        : frozen
-                          ? (frozen.earned * 100) / frozen.possible
-                          : null;
-                    const grade = state
-                      ? { grade: state.published?.get(enrollment.id) ?? null }
-                      : gradeForCourseOffering(items, entries);
+                    const { earned, possible, percent, grade } =
+                      courseScoreMetrics({
+                        items,
+                        entries,
+                        historicalTotals: formerScoreTotals(state, enrollment),
+                        officialGrade: state
+                          ? (state.published?.get(enrollment.id) ?? null)
+                          : undefined,
+                      });
 
                     return (
                       <tr
@@ -351,9 +344,7 @@ export default async function ScoresListPage({
                         </th>
                         <td className="bg-blue-50 px-2 font-semibold text-blue-700 max-sm:rounded-md max-sm:py-1">
                           <span className="block text-xs sm:hidden">รวม</span>
-                          {frozen === null
-                            ? "—"
-                            : `${frozen?.earned ?? scoreSum}/${frozen?.possible ?? publishedFullScore}`}
+                          {possible === null ? "—" : `${earned}/${possible}`}
                         </td>
                         <td className="px-2 font-medium">
                           <span className="block text-xs sm:hidden">
@@ -368,7 +359,7 @@ export default async function ScoresListPage({
                           ) : state?.published &&
                             state.pending.includes(enrollment.id) ? (
                             "อยู่ระหว่างตรวจสอบ"
-                          ) : grade.grade === null ? (
+                          ) : grade === null ? (
                             state && !state.published ? (
                               <span className="text-xs font-normal text-ink-soft">
                                 ยังไม่ประกาศ
@@ -377,7 +368,7 @@ export default async function ScoresListPage({
                               "—"
                             )
                           ) : (
-                            grade.grade.toFixed(1)
+                            grade.toFixed(1)
                           )}
                         </td>
                         {columns.map((item) => (

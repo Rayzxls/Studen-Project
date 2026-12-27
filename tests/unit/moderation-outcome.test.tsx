@@ -4,13 +4,24 @@ import MyModerationPage from "@/app/moderation/page";
 import { getOwnedModerationCases } from "@/lib/moderation/queries";
 
 const { session } = vi.hoisted(() => ({
-  session: vi.fn<() => { user: { id: string; sessionVersion: number } } | null>(
-    () => ({ user: { id: "owner", sessionVersion: 1 } })
-  ),
+  session: vi.fn<
+    () => { user: { id: string; role: string; sessionVersion: number } } | null
+  >(() => ({ user: { id: "owner", role: "STUDENT", sessionVersion: 1 } })),
 }));
 vi.mock("@/lib/auth", () => ({ auth: session }));
 vi.mock("@/lib/db/client", () => ({
-  db: { user: { findUnique: async () => ({ sessionVersion: 1 }) } },
+  db: {
+    user: {
+      findUnique: async () => ({
+        sessionVersion: 1,
+        role: "STUDENT",
+        accountStatus: "ACTIVE",
+        isActive: true,
+        deletedAt: null,
+        anonymizedAt: null,
+      }),
+    },
+  },
 }));
 vi.mock("@/components/layout/top-nav", () => ({ TopNav: () => null }));
 vi.mock("@/components/moderation/appeal-form", () => ({
@@ -36,7 +47,7 @@ vi.mock("@/lib/moderation/queries", () => ({
 
 it.each([
   ["missing", null],
-  ["revoked", { user: { id: "owner", sessionVersion: 0 } }],
+  ["revoked", { user: { id: "owner", role: "STUDENT", sessionVersion: 0 } }],
 ] as const)("redirects a %s session before reading cases", async (_, value) => {
   session.mockReturnValueOnce(value);
   vi.mocked(getOwnedModerationCases).mockClear();

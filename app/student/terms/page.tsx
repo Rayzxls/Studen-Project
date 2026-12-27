@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { requireRole } from "@/lib/auth/guards";
+import { snapshot } from "@/lib/dashboard/export-model";
 import { db } from "@/lib/db/client";
 import { listStudentLearningResults } from "@/lib/scoring/queries";
 import { LearningResultsView } from "@/components/scoring/learning-results-view";
@@ -10,6 +11,17 @@ export const dynamic = "force-dynamic";
 
 interface PageProps {
   searchParams: Promise<{ view?: string }>;
+}
+
+async function ownResults(studentUserId: string) {
+  const [student, rows] = await Promise.all([
+    db.student.findUnique({
+      where: { userId: studentUserId },
+      select: { firstName: true, lastName: true },
+    }),
+    listStudentLearningResults(studentUserId),
+  ]);
+  return { student, rows };
 }
 
 export default async function StudentTermsDefaultPage({
@@ -27,13 +39,7 @@ export default async function StudentTermsDefaultPage({
   const { view: requestedView } = await searchParams;
   const view = requestedView === "archive" ? "archive" : "active";
 
-  const [student, rows] = await Promise.all([
-    db.student.findUnique({
-      where: { userId: studentUserId },
-      select: { firstName: true, lastName: true },
-    }),
-    listStudentLearningResults(studentUserId),
-  ]);
+  const { student, rows } = await ownResults(studentUserId);
   if (!student) {
     return (
       <StudentTermsShell session={session}>
@@ -42,9 +48,18 @@ export default async function StudentTermsDefaultPage({
     );
   }
 
+  const version = snapshot({ student, rows });
+  async function checkPrintAction() {
+    "use server";
+    const current = await requireRole(["STUDENT"]).catch(() => null);
+    if (current?.user.id !== studentUserId) return false;
+    return snapshot(await ownResults(studentUserId)) === version;
+  }
+
   return (
     <StudentTermsShell session={session}>
       <LearningResultsView
+        checkPrintAction={checkPrintAction}
         studentName={`${student.firstName} ${student.lastName}`}
         rows={rows}
         view={view}

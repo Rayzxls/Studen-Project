@@ -244,10 +244,10 @@ export default async function AssignmentReviewWorkspacePage({
     };
   });
 
+  const isPending = (r: Row) =>
+    !r.isRemoved && (r.status === "SUBMITTED" || r.status === "LATE_SUBMITTED");
   const counts = {
-    pending: rows.filter(
-      (r) => r.status === "SUBMITTED" || r.status === "LATE_SUBMITTED"
-    ).length,
+    pending: rows.filter(isPending).length,
     returned: rows.filter((r) => r.status === "RETURNED").length,
     graded: rows.filter((r) => r.status === "GRADED").length,
     all: rows.length,
@@ -256,7 +256,7 @@ export default async function AssignmentReviewWorkspacePage({
   const matchesFilter = (r: Row): boolean => {
     switch (filter) {
       case "pending":
-        return r.status === "SUBMITTED" || r.status === "LATE_SUBMITTED";
+        return isPending(r);
       case "returned":
         return r.status === "RETURNED";
       case "graded":

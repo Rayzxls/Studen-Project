@@ -1,10 +1,6 @@
 import Link from "next/link";
 import { Archive, Award, BookOpen, GraduationCap } from "lucide-react";
-import { gradeForCourseOffering, scoreTotal } from "@/lib/scoring/calc";
-import {
-  DEFAULT_GRADE_THRESHOLDS,
-  type GradeThreshold,
-} from "@/lib/scoring/constants";
+import { courseScoreMetrics } from "@/lib/dashboard/scores";
 import { formatPercent } from "@/lib/scoring/format";
 import type { StudentLearningResultRow } from "@/lib/scoring/queries";
 import { PrintButton } from "./print-button";
@@ -13,6 +9,7 @@ type Props = {
   studentName: string;
   rows: StudentLearningResultRow[];
   view: "active" | "archive";
+  checkPrintAction: () => Promise<boolean>;
 };
 
 type CourseRowStatus =
@@ -27,29 +24,19 @@ type CourseRowStatus =
   | "LEFT"
   | "PENDING";
 
-export function LearningResultsView({ studentName, rows, view }: Props) {
+export function LearningResultsView({
+  studentName,
+  rows,
+  view,
+  checkPrintAction,
+}: Props) {
   const visibleRows = rows.filter((row) => {
     const active = row.archivedAt === null && row.enrollmentRemovedAt === null;
     return view === "active" ? active : !active;
   });
 
   const courseRows = visibleRows.map((row) => {
-    const result = gradeForCourseOffering(
-      row.items,
-      row.entries,
-      parseThresholds(row.gradeRulesJson)
-    );
-    const entries = new Map(
-      row.entries.map((entry) => [entry.scoreItemId, entry.value])
-    );
-    let scoreSum = 0;
-    let fullSum = 0;
-    for (const item of row.items) {
-      if (item.publishedAt === null || item.fullScore <= 0) continue;
-      scoreSum += entries.get(item.id) ?? 0;
-      fullSum += item.fullScore;
-    }
-
+    const result = courseScoreMetrics(row);
     const status: CourseRowStatus =
       result.publishedItems === 0
         ? "NO_SCORES"
@@ -59,16 +46,10 @@ export function LearningResultsView({ studentName, rows, view }: Props) {
 
     return {
       row,
-      grade: row.officialGrade === undefined ? result.grade : row.officialGrade,
-      scoreSum: row.historicalTotals?.earned ?? scoreSum,
-      fullSum: row.historicalTotals?.possible ?? fullSum,
-      percent:
-        row.historicalTotals === null
-          ? null
-          : row.historicalTotals
-            ? (row.historicalTotals.earned * 100) /
-              row.historicalTotals.possible
-            : scoreTotal(row.items, row.entries),
+      grade: result.grade,
+      scoreSum: result.earned,
+      fullSum: result.possible,
+      percent: result.percent,
       status: row.waitingPolicy
         ? ("POLICY" as const)
         : row.reviewing
@@ -127,7 +108,7 @@ export function LearningResultsView({ studentName, rows, view }: Props) {
                 label={`ประวัติ ${archiveCount}`}
               />
             </nav>
-            <PrintButton />
+            <PrintButton checkAction={checkPrintAction} />
           </div>
         </div>
       </section>
@@ -181,8 +162,7 @@ export function LearningResultsView({ studentName, rows, view }: Props) {
                       {course.row.teacherFirstName} {course.row.teacherLastName}
                     </td>
                     <td className="text-right tabular-nums">
-                      {course.status === "NO_SCORES" ||
-                      course.row.historicalTotals === null ? (
+                      {course.fullSum === null ? (
                         <span className="text-ink-faint">-</span>
                       ) : (
                         <>
@@ -316,27 +296,4 @@ function CourseStatusBadge({ status }: { status: CourseRowStatus }) {
       ยังไม่มีคะแนน
     </span>
   );
-}
-
-function parseThresholds(raw: unknown): readonly GradeThreshold[] {
-  if (!Array.isArray(raw)) return DEFAULT_GRADE_THRESHOLDS;
-  const parsed: GradeThreshold[] = [];
-  for (const item of raw) {
-    if (
-      item &&
-      typeof item === "object" &&
-      "minPercent" in item &&
-      "grade" in item &&
-      typeof (item as { minPercent: unknown }).minPercent === "number" &&
-      typeof (item as { grade: unknown }).grade === "number"
-    ) {
-      parsed.push({
-        minPercent: (item as { minPercent: number }).minPercent,
-        grade: (item as { grade: number }).grade,
-      });
-    }
-  }
-  return parsed.length === 0
-    ? DEFAULT_GRADE_THRESHOLDS
-    : parsed.sort((a, b) => b.minPercent - a.minPercent);
 }

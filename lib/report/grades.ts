@@ -31,7 +31,7 @@ export function gradeReport(board: TeacherScoreboard) {
   const rows = preview.rows.map(({ enrollmentId, result }) => {
     const person = byId.get(enrollmentId)!;
     const saved = meta.archived ? person.preserved : undefined;
-    if (published && saved && !person.reviewing) {
+    if (published && saved && !person.reviewing && !person.waitingPolicy) {
       if (
         !result ||
         saved.grade !== person.officialGrade ||
@@ -48,14 +48,20 @@ export function gradeReport(board: TeacherScoreboard) {
       if (!prior) throw Error("grade_snapshot_mismatch");
       return { person, result: { ...prior, grade: saved.grade } };
     }
-    if (published && (person.reviewing || person.legacyFrozen)) {
+    if (
+      published &&
+      (person.reviewing || person.waitingPolicy || person.legacyFrozen)
+    ) {
       return {
         person,
         result: !result
           ? null
           : {
               ...result,
-              grade: person.reviewing ? null : (person.officialGrade ?? null),
+              grade:
+                person.reviewing || person.waitingPolicy
+                  ? null
+                  : (person.officialGrade ?? null),
             },
       };
     }
@@ -69,6 +75,16 @@ export function gradeReport(board: TeacherScoreboard) {
     const count = rows.filter((r) => r.result?.grade === d.grade).length;
     return { ...d, count, percent: graded ? (count * 100) / graded : null };
   });
+  // Dashboard charts never treat draft previews as official grades.
+  const officialCount = published ? graded : 0;
+  const official = {
+    active: rows.length,
+    graded: officialCount,
+    excluded: rows.length - officialCount,
+    distribution: published
+      ? distribution
+      : distribution.map((d) => ({ ...d, count: 0, percent: null })),
+  };
   const summary = distribution
     .map((d) => `เกรด ${d.grade}: ${d.count} คน`)
     .join(" · ");
@@ -99,6 +115,7 @@ export function gradeReport(board: TeacherScoreboard) {
     originalRounding: retained ? roundingLabel(retained.policy.rounding) : null,
     published,
     course: meta.courseName,
+    official,
     distribution,
     drafts: preview.drafts.length,
   };

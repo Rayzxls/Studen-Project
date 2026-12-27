@@ -22,19 +22,30 @@ import { assertRewardUpload } from "@/lib/reward/images";
  * requiring it (the landing redirect, layout chrome). Protected pages should
  * use `requireAuth`.
  *
- * Server-side revocation: a token stays valid only while its `sessionVersion`
- * still matches the account. Bumping the column (e.g. on deletion) rejects every
- * device on its next check, including this one.
+ * The JWT is a snapshot, not the authority on the current role or status.
+ * Do not silently adopt a new role for a token minted under an old role.
  */
 export async function getValidSession(): Promise<Session | null> {
   const session = await auth();
-  if (!session?.user) return null;
+  if (!session?.user?.id) return null;
   const account = await db.user.findUnique({
     where: { id: session.user.id },
-    select: { sessionVersion: true },
+    select: {
+      sessionVersion: true,
+      role: true,
+      accountStatus: true,
+      isActive: true,
+      deletedAt: true,
+      anonymizedAt: true,
+    },
   });
   if (
     !account ||
+    account.role !== session.user.role ||
+    account.accountStatus !== "ACTIVE" ||
+    !account.isActive ||
+    account.deletedAt !== null ||
+    account.anonymizedAt !== null ||
     isSessionRevoked(session.user.sessionVersion, account.sessionVersion)
   ) {
     return null;

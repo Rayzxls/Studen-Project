@@ -138,6 +138,24 @@ describe("transactional account lifecycle repository", () => {
     expect(tx.createAuditLog).not.toHaveBeenCalled();
   });
 
+  it("rejects an admin suspended between opening the form and committing", async () => {
+    const { database, tx } = createHarness({
+      actor: {
+        userId: "admin-1",
+        role: "ADMIN",
+        status: "SUSPENDED",
+        activeOwnedCourseCount: 0,
+      },
+    });
+    await expect(
+      suspendOrReactivateAccount(command, {
+        repository: createTransactionalAccountLifecycleRepository(database),
+        mutationsEnabled: true,
+      })
+    ).rejects.toMatchObject({ code: "admin_lifecycle_operator_required" });
+    expect(tx.updateUser).not.toHaveBeenCalled();
+  });
+
   it("rejects a stale preview when target state changes before commit", async () => {
     const { database, tx } = createHarness({
       target: {

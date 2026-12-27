@@ -85,6 +85,9 @@ async function commitTransition(
     ]);
 
     if (!actor) throw new NotFound("account_lifecycle_actor_not_found");
+    if (actor.status !== "ACTIVE") {
+      throw new Forbidden("admin_lifecycle_operator_required");
+    }
     if (!target) throw new NotFound("account_not_found");
 
     if (target.status !== input.transition.from) {

@@ -109,12 +109,7 @@ type Props = {
 };
 
 export function StudentAttendanceStatsView({ stats, sessions }: Props) {
-  // Percentage based on PRESENT count over marked Sessions (excludes
-  // "ยังไม่เช็ค"). When `marked === 0`, show "—" to avoid 0/0 division.
-  const percent =
-    stats.marked > 0
-      ? Math.round((stats.counts.PRESENT / stats.marked) * 100)
-      : null;
+  const percent = stats.roundedRate;
 
   // Proportion segments over marked sessions — the at-a-glance shape of
   // the term. Order mirrors severity: มา → สาย → ลา → ขาด.

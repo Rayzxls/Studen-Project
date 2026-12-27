@@ -14,9 +14,14 @@
  */
 
 import { db } from "@/lib/db/client";
-import { SubmissionStatus } from "@prisma/client";
+import { attendanceSessions } from "@/lib/attendance/queries";
+import { bangkokDateTimeToUtc } from "@/lib/attendance/format";
+import { checkSubmissionWindow } from "@/lib/assignment/status";
+import { teacherOverview } from "./submissions";
+import { requiredPair } from "./submission-metrics";
+import { bangkokDayKey, bangkokWeekday, bangkokRange } from "./dates";
 import { courseLearnerGroup } from "@/lib/course/display";
-import { publishedWhere } from "@/lib/publishing/visibility";
+import { studentAssignment } from "@/lib/publishing/visibility";
 
 // ─────────────────────────────────────────────────────────────
 // Student — Action Center
@@ -27,6 +32,7 @@ export interface StudentReturnedItem {
   courseId: string;
   courseName: string;
   title: string;
+  dueAt: Date | null;
   /** Submission.updatedAt — when the RETURN landed (status write time). */
   returnedAt: Date;
 }
@@ -37,7 +43,7 @@ export interface StudentDueItem {
   courseName: string;
   title: string;
   dueAt: Date | null;
-  /** Student opened the assignment / saved something but never submitted. */
+  /** Includes work withdrawn to a draft after an earlier submission. */
   hasDraft: boolean;
   /** dueAt passed but the submission window is still open. */
   isOverdue: boolean;
@@ -60,98 +66,105 @@ export interface StudentActionCenter {
   recentScores: StudentRecentScore[];
 }
 
-export async function getStudentActionCenter(
-  studentUserId: string,
-  now: Date = new Date()
-): Promise<StudentActionCenter> {
-  const enrollments = await db.enrollment.findMany({
-    where: {
-      studentId: studentUserId,
-      removedAt: null,
-      course: { archivedAt: null },
-    },
-    select: { id: true, courseOfferingId: true },
-  });
-  if (enrollments.length === 0) {
-    return { returned: [], due: [], recentScores: [] };
-  }
-  const enrollmentIds = enrollments.map((e) => e.id);
-  const courseIds = enrollments.map((e) => e.courseOfferingId);
-
-  const [returnedRows, dueRows, scoreRows] = await Promise.all([
-    // Work the teacher sent back — must be fixed and resubmitted.
-    db.submission.findMany({
-      where: {
-        assignment: { cancelledAt: null, AND: publishedWhere("STUDENT") },
-        enrollmentId: { in: enrollmentIds },
-        status: SubmissionStatus.RETURNED,
-      },
-      orderBy: { updatedAt: "desc" },
-      take: 5,
-      select: {
-        updatedAt: true,
-        assignment: {
-          select: {
-            id: true,
-            title: true,
-            course: { select: { id: true, name: true } },
-          },
-        },
-      },
-    }),
-    // Assignments still owed: window open + own submission absent or
-    // never actually submitted (NOT_SUBMITTED / version-less DRAFT).
-    db.assignment.findMany({
-      where: {
-        cancelledAt: null,
-        courseOfferingId: { in: courseIds },
-        submissionClosed: false,
-        // Both conditions are an OR, so they go under AND — as siblings the
-        // second would replace the first and drop the publish gate.
-        AND: [
-          // A brief scheduled for next week is not owed yet (ADR-0046).
-          ...publishedWhere("STUDENT"),
-          {
-            OR: [
-              {
-                submissions: { none: { enrollmentId: { in: enrollmentIds } } },
-              },
-              {
-                submissions: {
-                  some: {
-                    enrollmentId: { in: enrollmentIds },
-                    status: {
-                      in: [
-                        SubmissionStatus.NOT_SUBMITTED,
-                        SubmissionStatus.DRAFT,
-                      ],
-                    },
-                  },
+/** The KPI and the two previews use the same uncapped set of actionable work. */
+export async function getStudentWork(studentId: string, now = new Date()) {
+  const memberships = await db.enrollment.findMany({
+    where: { studentId, removedAt: null, course: { archivedAt: null } },
+    select: {
+      id: true,
+      enrolledAt: true,
+      course: {
+        select: {
+          id: true,
+          name: true,
+          assignments: {
+            where: {
+              ...studentAssignment(now),
+              submissionClosed: false,
+              submissions: {
+                none: {
+                  enrollment: { studentId, removedAt: null },
+                  status: { in: ["SUBMITTED", "LATE_SUBMITTED", "GRADED"] },
                 },
               },
-            ],
+            },
+            select: {
+              id: true,
+              title: true,
+              dueAt: true,
+              autoCloseAtDue: true,
+              submissionClosed: true,
+              submissions: {
+                where: { enrollment: { studentId, removedAt: null } },
+                select: {
+                  enrollmentId: true,
+                  updatedAt: true,
+                  status: true,
+                  _count: { select: { versions: true } },
+                },
+              },
+            },
           },
-        ],
-      },
-      select: {
-        id: true,
-        title: true,
-        dueAt: true,
-        autoCloseAtDue: true,
-        course: { select: { id: true, name: true } },
-        submissions: {
-          where: { enrollmentId: { in: enrollmentIds } },
-          select: { status: true },
         },
       },
-    }),
-    // Freshly published score items with own value.
+    },
+  });
+
+  const returned: StudentReturnedItem[] = [];
+  const due: StudentDueItem[] = [];
+  for (const { id, course, enrolledAt } of memberships) {
+    for (const a of course.assignments) {
+      const work = a.submissions.find((s) => s.enrollmentId === id);
+      if (
+        !requiredPair(enrolledAt, a.dueAt, work) ||
+        !checkSubmissionWindow({ ...a, now }).open
+      )
+        continue;
+      const item = {
+        assignmentId: a.id,
+        courseId: course.id,
+        courseName: course.name,
+        title: a.title,
+      };
+      if (work?.status === "RETURNED") {
+        returned.push({ ...item, dueAt: a.dueAt, returnedAt: work.updatedAt });
+      } else {
+        due.push({
+          ...item,
+          dueAt: a.dueAt,
+          hasDraft: work?.status === "DRAFT",
+          isOverdue: a.dueAt !== null && a.dueAt < now,
+        });
+      }
+    }
+  }
+  returned.sort(
+    (a, b) =>
+      +b.returnedAt - +a.returnedAt ||
+      a.assignmentId.localeCompare(b.assignmentId)
+  );
+  due.sort(
+    (a, b) =>
+      (a.dueAt?.getTime() ?? Infinity) - (b.dueAt?.getTime() ?? Infinity) ||
+      a.assignmentId.localeCompare(b.assignmentId)
+  );
+  return { due, returned };
+}
+
+export async function getStudentActionCenter(
+  studentId: string,
+  now: Date = new Date()
+): Promise<StudentActionCenter> {
+  const member = { studentId, removedAt: null };
+  const [work, scoreRows] = await Promise.all([
+    getStudentWork(studentId, now),
     db.scoreItem.findMany({
       where: {
-        courseOfferingId: { in: courseIds },
-        publishedAt: { not: null },
+        course: { archivedAt: null, enrollments: { some: member } },
+        publishedAt: { lte: now },
+        OR: [{ assignment: null }, { assignment: studentAssignment(now) }],
       },
-      orderBy: { publishedAt: "desc" },
+      orderBy: [{ publishedAt: "desc" }, { id: "asc" }],
       take: 5,
       select: {
         id: true,
@@ -160,43 +173,16 @@ export async function getStudentActionCenter(
         publishedAt: true,
         course: { select: { id: true, name: true } },
         entries: {
-          where: { enrollmentId: { in: enrollmentIds } },
+          where: { enrollment: member },
           select: { value: true },
         },
       },
     }),
   ]);
-
-  const due: StudentDueItem[] = dueRows
-    // autoCloseAtDue + past due = window already shut; not actionable.
-    .filter((a) => !(a.autoCloseAtDue && a.dueAt !== null && a.dueAt <= now))
-    .map((a) => ({
-      assignmentId: a.id,
-      courseId: a.course.id,
-      courseName: a.course.name,
-      title: a.title,
-      dueAt: a.dueAt,
-      hasDraft: a.submissions.some((s) => s.status === SubmissionStatus.DRAFT),
-      isOverdue: a.dueAt !== null && a.dueAt < now,
-    }))
-    // Earliest deadline first; no-deadline work sinks to the bottom.
-    .sort((a, b) => {
-      if (a.dueAt === null && b.dueAt === null) return 0;
-      if (a.dueAt === null) return 1;
-      if (b.dueAt === null) return -1;
-      return a.dueAt.getTime() - b.dueAt.getTime();
-    })
-    .slice(0, 8);
-
   return {
-    returned: returnedRows.map((s) => ({
-      assignmentId: s.assignment.id,
-      courseId: s.assignment.course.id,
-      courseName: s.assignment.course.name,
-      title: s.assignment.title,
-      returnedAt: s.updatedAt,
-    })),
-    due,
+    // The dashboard and the course cards count these same lists. Limit a
+    // visible preview in the UI only, not the underlying per-course totals.
+    ...work,
     recentScores: scoreRows.map((it) => ({
       scoreItemId: it.id,
       courseId: it.course.id,
@@ -229,59 +215,25 @@ export interface ReviewQueueItem {
  * Assignment Review Workspace.
  */
 export async function getTeacherReviewQueue(
-  teacherUserId: string
+  teacherId: string,
+  now?: Date
 ): Promise<ReviewQueueItem[]> {
-  const grouped = await db.submission.groupBy({
-    by: ["assignmentId"],
-    where: {
-      status: {
-        in: [SubmissionStatus.SUBMITTED, SubmissionStatus.LATE_SUBMITTED],
-      },
-      assignment: {
-        cancelledAt: null,
-        deletedAt: null,
-        course: { teacherId: teacherUserId, archivedAt: null },
-      },
-    },
-    _count: { _all: true },
-  });
-  if (grouped.length === 0) return [];
-
-  const top = [...grouped]
-    .sort((a, b) => b._count._all - a._count._all)
-    .slice(0, 6);
-
-  const assignments = await db.assignment.findMany({
-    where: { id: { in: top.map((g) => g.assignmentId) } },
-    select: {
-      id: true,
-      title: true,
-      course: {
-        select: {
-          id: true,
-          name: true,
-          learnerGroupLabel: true,
-        },
-      },
-    },
-  });
-  const metaById = new Map(assignments.map((a) => [a.id, a]));
-
-  return top.flatMap((g) => {
-    const a = metaById.get(g.assignmentId);
-    if (!a) return [];
-    return [
-      {
-        assignmentId: a.id,
-        courseId: a.course.id,
-        courseVisualKey: a.course.id,
-        courseName: a.course.name,
-        className: courseLearnerGroup(a.course) ?? "",
-        title: a.title,
-        pendingCount: g._count._all,
-      },
-    ];
-  });
+  const { courses } = await teacherOverview(teacherId, now);
+  return courses
+    .flatMap((c) =>
+      c.queue.map((item) => ({
+        ...item,
+        courseId: c.id,
+        courseVisualKey: c.id,
+        courseName: c.name,
+        className: courseLearnerGroup(c) ?? "",
+      }))
+    )
+    .sort(
+      (a, b) =>
+        b.pendingCount - a.pendingCount ||
+        a.assignmentId.localeCompare(b.assignmentId)
+    );
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -314,7 +266,7 @@ export async function getTeacherAttendanceToday(
   teacherUserId: string,
   now: Date = new Date()
 ): Promise<AttendanceTodayRow[]> {
-  const dayOfWeek = now.getDay();
+  const dayOfWeek = bangkokWeekday(now);
 
   const slots = await db.timetableSlot.findMany({
     where: {
@@ -338,37 +290,33 @@ export async function getTeacherAttendanceToday(
   });
   if (slots.length === 0) return [];
 
-  // Bangkok calendar-day window in UTC (UTC+7, no DST).
-  const BKK_OFFSET_MS = 7 * 60 * 60 * 1000;
-  const bkk = new Date(now.getTime() + BKK_OFFSET_MS);
-  const dayStart = new Date(
-    Date.UTC(bkk.getUTCFullYear(), bkk.getUTCMonth(), bkk.getUTCDate()) -
-      BKK_OFFSET_MS
-  );
-  const dayEnd = new Date(dayStart.getTime() + 24 * 60 * 60 * 1000);
-
   const sessions = await db.session.findMany({
     where: {
       courseOfferingId: { in: slots.map((s) => s.course.id) },
-      cancelledAt: null,
-      scheduledStart: { gte: dayStart, lt: dayEnd },
+      ...attendanceSessions(bangkokRange({ preset: "today" }, now)),
     },
     select: {
       courseOfferingId: true,
-      _count: { select: { records: true } },
+      scheduledStart: true,
+      _count: {
+        select: { records: { where: { enrollment: { removedAt: null } } } },
+      },
     },
   });
-  const sessionByCourse = new Map<string, number>();
-  for (const s of sessions) {
-    sessionByCourse.set(
-      s.courseOfferingId,
-      (sessionByCourse.get(s.courseOfferingId) ?? 0) + s._count.records
-    );
-  }
+  // Session is unique by (courseOfferingId, scheduledStart), not course/day.
+  const day = bangkokDayKey(now);
+  const sessionByStart = new Map(
+    sessions.map((s) => [
+      s.courseOfferingId + ":" + s.scheduledStart.getTime(),
+      s._count.records,
+    ])
+  );
 
   return slots.map((s) => {
-    const hasSession = sessionByCourse.has(s.course.id);
-    const markedCount = sessionByCourse.get(s.course.id) ?? 0;
+    const key =
+      s.course.id + ":" + bangkokDateTimeToUtc(day, s.startTime).getTime();
+    const hasSession = sessionByStart.has(key);
+    const markedCount = sessionByStart.get(key) ?? 0;
     return {
       courseId: s.course.id,
       courseVisualKey: s.course.id,
@@ -403,120 +351,24 @@ export interface ClassHealthRow {
   pendingReview: number;
   /** ScoreItems still in draft (not published to students). */
   draftScoreItems: number;
-  /** % of (assignment × student) slots with a real submission — null when
-   *  the course has no assignments or no students yet. */
+  /** % of required pairs submitted; null when no work is required. */
   submitRate: number | null;
 }
 
 export async function getTeacherClassHealth(
-  teacherUserId: string
+  teacherId: string,
+  now?: Date
 ): Promise<ClassHealthRow[]> {
-  const courses = await db.courseOffering.findMany({
-    where: { teacherId: teacherUserId, archivedAt: null },
-    orderBy: { name: "asc" },
-    select: {
-      id: true,
-      name: true,
-      learnerGroupLabel: true,
-      academicPeriodLabel: true,
-      _count: {
-        select: {
-          enrollments: { where: { removedAt: null } },
-          assignments: { where: { cancelledAt: null, deletedAt: null } },
-          scoreItems: { where: { publishedAt: null } },
-        },
-      },
-    },
-  });
-  if (courses.length === 0) return [];
-  const courseIds = courses.map((c) => c.id);
-
-  const [pendingGroups, submittedGroups] = await Promise.all([
-    db.submission.groupBy({
-      by: ["assignmentId"],
-      where: {
-        status: {
-          in: [SubmissionStatus.SUBMITTED, SubmissionStatus.LATE_SUBMITTED],
-        },
-        assignment: {
-          cancelledAt: null,
-          deletedAt: null,
-          courseOfferingId: { in: courseIds },
-        },
-      },
-      _count: { _all: true },
-    }),
-    // Every submission that left the student's hands at least once.
-    db.submission.groupBy({
-      by: ["assignmentId"],
-      where: {
-        status: {
-          in: [
-            SubmissionStatus.SUBMITTED,
-            SubmissionStatus.LATE_SUBMITTED,
-            SubmissionStatus.RETURNED,
-            SubmissionStatus.GRADED,
-          ],
-        },
-        assignment: {
-          cancelledAt: null,
-          deletedAt: null,
-          courseOfferingId: { in: courseIds },
-        },
-      },
-      _count: { _all: true },
-    }),
-  ]);
-
-  // groupBy can't return the parent courseOfferingId, so resolve the
-  // assignment → course mapping in one slim read.
-  const allAssignmentIds = Array.from(
-    new Set([
-      ...pendingGroups.map((g) => g.assignmentId),
-      ...submittedGroups.map((g) => g.assignmentId),
-    ])
-  );
-  const assignmentCourse =
-    allAssignmentIds.length > 0
-      ? await db.assignment.findMany({
-          where: { id: { in: allAssignmentIds } },
-          select: { id: true, courseOfferingId: true },
-        })
-      : [];
-  const courseOfAssignment = new Map(
-    assignmentCourse.map((a) => [a.id, a.courseOfferingId])
-  );
-
-  const pendingByCourse = new Map<string, number>();
-  for (const g of pendingGroups) {
-    const cid = courseOfAssignment.get(g.assignmentId);
-    if (!cid) continue;
-    pendingByCourse.set(cid, (pendingByCourse.get(cid) ?? 0) + g._count._all);
-  }
-  const submittedByCourse = new Map<string, number>();
-  for (const g of submittedGroups) {
-    const cid = courseOfAssignment.get(g.assignmentId);
-    if (!cid) continue;
-    submittedByCourse.set(
-      cid,
-      (submittedByCourse.get(cid) ?? 0) + g._count._all
-    );
-  }
-
-  return courses.map((c) => {
-    const slots = c._count.assignments * c._count.enrollments;
-    const submitted = submittedByCourse.get(c.id) ?? 0;
-    return {
-      courseId: c.id,
-      courseVisualKey: c.id,
-      courseName: c.name,
-      className: courseLearnerGroup(c) ?? "",
-      academicPeriodLabel: c.academicPeriodLabel?.trim() || null,
-      activeStudents: c._count.enrollments,
-      pendingReview: pendingByCourse.get(c.id) ?? 0,
-      draftScoreItems: c._count.scoreItems,
-      submitRate:
-        slots === 0 ? null : Math.round(Math.min(1, submitted / slots) * 100),
-    };
-  });
+  const { courses } = await teacherOverview(teacherId, now);
+  return courses.map((c) => ({
+    courseId: c.id,
+    courseVisualKey: c.id,
+    courseName: c.name,
+    className: courseLearnerGroup(c) ?? "",
+    academicPeriodLabel: c.academicPeriodLabel?.trim() || null,
+    activeStudents: c.activeStudents,
+    pendingReview: c.pendingReview,
+    draftScoreItems: c.draftScoreItems,
+    submitRate: c.submitRate,
+  }));
 }

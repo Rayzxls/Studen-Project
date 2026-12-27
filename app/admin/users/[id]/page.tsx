@@ -9,8 +9,7 @@ import { UserAvatar } from "@/components/profile/user-avatar";
 import { courseLearnerGroup } from "@/lib/course/display";
 import { getStudentStats } from "@/lib/dashboard/queries";
 import { listStudentLearningResults } from "@/lib/scoring/queries";
-import { gradeForCourseOffering } from "@/lib/scoring/calc";
-import { DEFAULT_GRADE_THRESHOLDS } from "@/lib/scoring/constants";
+import { courseScoreMetrics } from "@/lib/dashboard/scores";
 import { getAttendanceStatsForStudent } from "@/lib/attendance/queries";
 import { AccountStatusBadge } from "@/components/admin/account-status-badge";
 import { AccountLifecycleCard } from "@/components/admin/account-lifecycle-card";
@@ -117,44 +116,14 @@ export default async function AdminUserDetailPage({ params }: PageProps) {
           result.archivedAt === null && result.enrollmentRemovedAt === null
       )
       .map(async (result) => {
-        let thresholds = DEFAULT_GRADE_THRESHOLDS;
-        if (result.gradeRulesJson && Array.isArray(result.gradeRulesJson)) {
-          try {
-            const parsed = [];
-            for (const item of result.gradeRulesJson) {
-              if (
-                item &&
-                typeof item === "object" &&
-                "minPercent" in item &&
-                "grade" in item
-              ) {
-                parsed.push({
-                  minPercent: Number(item.minPercent),
-                  grade: Number(item.grade),
-                });
-              }
-            }
-            if (parsed.length > 0) {
-              thresholds = parsed.sort((a, b) => b.minPercent - a.minPercent);
-            }
-          } catch (_) {}
-        }
-
-        const res = gradeForCourseOffering(
-          result.items,
-          result.entries,
-          thresholds
-        );
+        const res = courseScoreMetrics(result);
 
         const attStats = await getAttendanceStatsForStudent({
           courseOfferingId: result.courseOfferingId,
           studentUserId: user.id,
         });
 
-        const attRate =
-          attStats && attStats.marked > 0
-            ? Math.round((attStats.counts.PRESENT / attStats.marked) * 100)
-            : null;
+        const attRate = attStats?.roundedRate ?? null;
 
         return {
           courseId: result.courseOfferingId,
@@ -164,10 +133,7 @@ export default async function AdminUserDetailPage({ params }: PageProps) {
           reviewing: !!result.reviewing,
           waitingPolicy: !!result.waitingPolicy,
           withdrawn: !!result.gradeWithdrawn,
-          grade:
-            result.officialGrade === undefined
-              ? res.grade
-              : result.officialGrade,
+          grade: res.grade,
           percent: res.percent,
         };
       });

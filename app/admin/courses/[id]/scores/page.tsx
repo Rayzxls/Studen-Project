@@ -7,7 +7,8 @@ import {
   awaitingPolicy,
   formerScoreTotals,
 } from "@/lib/scoring/grade-service";
-import { gradeForCourseOffering, scoreTotal } from "@/lib/scoring/calc";
+import { courseScoreMetrics } from "@/lib/dashboard/scores";
+import { activeScoreItem } from "@/lib/publishing/visibility";
 import { formatPercent } from "@/lib/scoring/format";
 
 export const dynamic = "force-dynamic";
@@ -23,10 +24,7 @@ export default async function AdminCourseScoresPage({ params }: PageProps) {
     db.scoreItem.findMany({
       where: {
         courseOfferingId: id,
-        OR: [
-          { assignment: null },
-          { assignment: { deletedAt: null, cancelledAt: null } },
-        ],
+        ...activeScoreItem,
       },
       select: {
         id: true,
@@ -136,20 +134,15 @@ export default async function AdminCourseScoresPage({ params }: PageProps) {
                   const entryByItem = new Map(
                     entries.map((entry) => [entry.scoreItemId, entry.value])
                   );
-                  const scoreSum = publishedItems.reduce((sum, item) => {
-                    if (item.fullScore <= 0) return sum;
-                    return sum + (entryByItem.get(item.id) ?? 0);
-                  }, 0);
-                  const frozen = formerScoreTotals(official, enrollment);
-                  const percent =
-                    frozen === undefined
-                      ? scoreTotal(items, entries)
-                      : frozen
-                        ? (frozen.earned * 100) / frozen.possible
-                        : null;
-                  const grade = official
-                    ? { grade: official.published?.get(enrollment.id) ?? null }
-                    : gradeForCourseOffering(items, entries);
+                  const { earned, possible, percent, grade } =
+                    courseScoreMetrics({
+                      items,
+                      entries,
+                      historicalTotals: formerScoreTotals(official, enrollment),
+                      officialGrade: official
+                        ? (official.published?.get(enrollment.id) ?? null)
+                        : undefined,
+                    });
 
                   return (
                     <tr key={enrollment.id}>
@@ -182,9 +175,7 @@ export default async function AdminCourseScoresPage({ params }: PageProps) {
                         );
                       })}
                       <td className="text-right text-sm font-medium">
-                        {frozen === null
-                          ? "—"
-                          : `${frozen?.earned ?? scoreSum}/${frozen?.possible ?? publishedFullScore}`}
+                        {possible === null ? "—" : `${earned}/${possible}`}
                       </td>
                       <td className="text-right text-sm">
                         {percent === null ? "—" : formatPercent(percent)}
@@ -195,9 +186,9 @@ export default async function AdminCourseScoresPage({ params }: PageProps) {
                           : official?.published &&
                               official.pending.includes(enrollment.id)
                             ? "อยู่ระหว่างตรวจสอบ"
-                            : grade.grade === null
+                            : grade === null
                               ? "—"
-                              : grade.grade.toFixed(1)}
+                              : grade.toFixed(1)}
                       </td>
                     </tr>
                   );

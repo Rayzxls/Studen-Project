@@ -1,4 +1,11 @@
-import type { AttendanceStatus } from "@prisma/client";
+import type { AttendanceStatus, Prisma } from "@prisma/client";
+import type { DateRange } from "@/lib/dashboard/dates";
+import {
+  attendanceSummary,
+  courseAttendanceMetrics,
+  emptyAttendanceCounts,
+  type AttendanceCounts,
+} from "./metrics";
 import { db } from "@/lib/db/client";
 import { Forbidden, NotFound } from "@/lib/errors";
 
@@ -50,7 +57,30 @@ export interface AttendanceGrid {
   rows: AttendanceGridRow[];
 }
 
-export type AttendanceCounts = Record<AttendanceStatus, number>;
+export type { AttendanceCounts } from "./metrics";
+
+export function attendanceSessions(range?: DateRange | null) {
+  return {
+    cancelledAt: null,
+    ...(range && {
+      scheduledStart: { gte: range.from, lt: range.toExclusive },
+    }),
+  };
+}
+
+/** Count only the marks within the caller's enrollment and session scope. */
+export async function countAttendanceMarks(
+  where: Prisma.AttendanceRecordWhereInput
+) {
+  const grouped = await db.attendanceRecord.groupBy({
+    by: ["status"],
+    where,
+    _count: { _all: true },
+  });
+  const counts = emptyAttendanceCounts();
+  for (const group of grouped) counts[group.status] = group._count._all;
+  return counts;
+}
 
 export interface TeacherAttendanceSummaryRow {
   enrollmentId: string;
@@ -64,6 +94,7 @@ export interface TeacherAttendanceSummaryRow {
 export interface TeacherAttendanceSummary {
   totalSessions: number;
   rows: TeacherAttendanceSummaryRow[];
+  totals: ReturnType<typeof courseAttendanceMetrics>;
 }
 
 /**
@@ -73,7 +104,8 @@ export interface TeacherAttendanceSummary {
  */
 export async function getAttendanceSummaryForTeacher(
   courseOfferingId: string,
-  actorUserId: string
+  actorUserId: string,
+  range?: DateRange | null
 ): Promise<TeacherAttendanceSummary> {
   const course = await db.courseOffering.findUnique({
     where: { id: courseOfferingId },
@@ -84,12 +116,12 @@ export async function getAttendanceSummaryForTeacher(
     throw new Forbidden("not_course_owner");
   }
 
+  const session = { courseOfferingId, ...attendanceSessions(range) };
+  const enrollment = { courseOfferingId, removedAt: null };
   const [totalSessions, enrollments, grouped] = await Promise.all([
-    db.session.count({
-      where: { courseOfferingId, cancelledAt: null },
-    }),
+    db.session.count({ where: session }),
     db.enrollment.findMany({
-      where: { courseOfferingId, removedAt: null },
+      where: enrollment,
       select: {
         id: true,
         student: {
@@ -102,39 +134,33 @@ export async function getAttendanceSummaryForTeacher(
       orderBy: [
         { student: { firstName: "asc" } },
         { student: { lastName: "asc" } },
+        { id: "asc" },
       ],
     }),
     db.attendanceRecord.groupBy({
       by: ["enrollmentId", "status"],
-      where: { session: { courseOfferingId, cancelledAt: null } },
+      where: { session, enrollment },
       _count: { _all: true },
     }),
   ]);
 
   const countsByEnrollment = new Map<string, AttendanceCounts>();
   for (const row of grouped) {
-    const counts = countsByEnrollment.get(row.enrollmentId) ?? {
-      PRESENT: 0,
-      LATE: 0,
-      EXCUSED: 0,
-      ABSENT: 0,
-    };
+    const counts =
+      countsByEnrollment.get(row.enrollmentId) ?? emptyAttendanceCounts();
     counts[row.status] = row._count._all;
     countsByEnrollment.set(row.enrollmentId, counts);
   }
 
+  const rows = enrollments.map(({ id, student }) => ({
+    enrollmentId: id,
+    student,
+    counts: countsByEnrollment.get(id) ?? emptyAttendanceCounts(),
+  }));
   return {
     totalSessions,
-    rows: enrollments.map((enrollment) => ({
-      enrollmentId: enrollment.id,
-      student: enrollment.student,
-      counts: countsByEnrollment.get(enrollment.id) ?? {
-        PRESENT: 0,
-        LATE: 0,
-        EXCUSED: 0,
-        ABSENT: 0,
-      },
-    })),
+    rows,
+    totals: courseAttendanceMetrics({ totalSessions, rows }),
   };
 }
 
@@ -283,19 +309,16 @@ export async function getStudentSessionAttendance(params: {
   }));
 }
 
-export interface StudentAttendanceStats {
+export type StudentAttendanceStats = ReturnType<typeof attendanceSummary> & {
   totalSessions: number;
-  marked: number;
-  notMarkedYet: number;
-  counts: Record<AttendanceStatus, number>;
-}
+};
 
 /**
  * Student-side attendance statistics for one CourseOffering — L1 projection.
  *
  * Per CONTEXT.md § L1 Visibility + ADR-0016 § Consequences, the student sees:
  *   ✅ own counts per status
- *   ✅ denominator = total opened (non-cancelled) Sessions
+ *   ✅ rate over explicit marks; unmarked non-cancelled Sessions shown separately
  *   ❌ peer rows, peer statuses, peer enrollmentIds — never queried, never
  *      stripped at the caller; the DB returns only own-enrollment rows.
  *
@@ -305,6 +328,7 @@ export interface StudentAttendanceStats {
 export async function getAttendanceStatsForStudent(params: {
   courseOfferingId: string;
   studentUserId: string;
+  range?: DateRange | null;
 }): Promise<StudentAttendanceStats | null> {
   const enrollment = await db.enrollment.findUnique({
     where: {
@@ -317,38 +341,13 @@ export async function getAttendanceStatsForStudent(params: {
   });
   if (!enrollment) return null;
 
-  const [totalSessions, grouped] = await Promise.all([
-    db.session.count({
-      where: {
-        courseOfferingId: params.courseOfferingId,
-        cancelledAt: null,
-      },
-    }),
-    db.attendanceRecord.groupBy({
-      by: ["status"],
-      where: {
-        enrollmentId: enrollment.id,
-        session: { cancelledAt: null },
-      },
-      _count: { _all: true },
-    }),
+  const session = {
+    courseOfferingId: params.courseOfferingId,
+    ...attendanceSessions(params.range),
+  };
+  const [totalSessions, counts] = await Promise.all([
+    db.session.count({ where: session }),
+    countAttendanceMarks({ enrollmentId: enrollment.id, session }),
   ]);
-
-  const counts: Record<AttendanceStatus, number> = {
-    PRESENT: 0,
-    LATE: 0,
-    EXCUSED: 0,
-    ABSENT: 0,
-  };
-  for (const g of grouped) {
-    counts[g.status] = g._count._all;
-  }
-  const marked = counts.PRESENT + counts.LATE + counts.EXCUSED + counts.ABSENT;
-
-  return {
-    totalSessions,
-    marked,
-    notMarkedYet: Math.max(0, totalSessions - marked),
-    counts,
-  };
+  return { totalSessions, ...attendanceSummary(counts, totalSessions) };
 }

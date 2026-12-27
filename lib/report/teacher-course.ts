@@ -1,18 +1,11 @@
 import type { TeacherAttendanceSummary } from "@/lib/attendance/queries";
-import { gradeForCourseOffering, scoreTotal } from "@/lib/scoring/calc";
+import { attendanceSummary } from "@/lib/attendance/metrics";
+import { courseScoreMetrics } from "@/lib/dashboard/scores";
 import type { TeacherScoreboard } from "@/lib/scoring/queries";
 import { buildCsv } from "@/lib/report/csv";
 import { gradeReport, roundingLabel } from "./grades";
 
 export function buildTeacherScoreCsv(scoreboard: TeacherScoreboard): string {
-  const publishedItems = scoreboard.items.filter(
-    (item) => item.publishedAt !== null
-  );
-  const publishedFullScore = publishedItems.reduce(
-    (sum, item) => sum + Math.max(0, item.fullScore),
-    0
-  );
-
   const headers = [
     "ชื่อ",
     "นามสกุล",
@@ -28,53 +21,31 @@ export function buildTeacherScoreCsv(scoreboard: TeacherScoreboard): string {
   ];
 
   const rows = scoreboard.rows.map((row) => {
-    const entries = row.entries.map((entry) => ({
-      scoreItemId: entry.scoreItemId,
-      value: entry.value,
-    }));
     const entryByItem = new Map(
-      entries.map((entry) => [entry.scoreItemId, entry.value])
+      row.entries.map((entry) => [entry.scoreItemId, entry.value])
     );
-    const scoreSum = publishedItems.reduce(
-      (sum, item) => sum + (entryByItem.get(item.id) ?? 0),
-      0
-    );
-    const percent = scoreTotal(scoreboard.items, entries);
-    const frozen = row.frozenTotals;
-    const grade =
-      row.officialGrade === undefined
-        ? gradeForCourseOffering(scoreboard.items, entries)
-        : { grade: row.officialGrade };
+    const metrics = courseScoreMetrics({
+      items: scoreboard.items,
+      entries: row.entries,
+      officialGrade: row.officialGrade,
+      historicalTotals: row.frozenTotals,
+      reviewing: row.reviewing,
+      waitingPolicy: row.waitingPolicy,
+    });
 
     return [
       row.firstName,
       row.lastName,
       row.removedAt ? "ออกจากรายวิชาแล้ว" : "กำลังเรียน",
       ...scoreboard.items.map((item) => entryByItem.get(item.id) ?? null),
-      frozen !== undefined
-        ? (frozen?.earned ?? null)
-        : publishedItems.length > 0
-          ? scoreSum
-          : null,
-      frozen !== undefined
-        ? (frozen?.possible ?? null)
-        : publishedItems.length > 0
-          ? publishedFullScore
-          : null,
-      frozen !== undefined
-        ? frozen
-          ? ((100 * frozen.earned) / frozen.possible).toFixed(2)
-          : null
-        : percent === null
-          ? null
-          : percent.toFixed(2),
+      metrics.earned,
+      metrics.possible,
+      metrics.percent?.toFixed(2) ?? null,
       row.waitingPolicy
         ? "รอครูยืนยันเกณฑ์"
         : row.reviewing
           ? "อยู่ระหว่างตรวจสอบ"
-          : grade.grade === null
-            ? null
-            : grade.grade.toFixed(1),
+          : (metrics.grade?.toFixed(1) ?? null),
     ];
   });
 
@@ -102,7 +73,9 @@ export function buildTeacherScoreCsv(scoreboard: TeacherScoreboard): string {
     report.publishedAt,
     report.issued,
     rounding,
-    report.summary,
+    report.published && report.official.excluded > 0
+      ? report.summary + " · ไม่นับในกราฟ " + report.official.excluded + " คน"
+      : report.summary,
   ];
   const data = rows.map((row, i) => {
     const person = scoreboard.rows[i];
@@ -125,7 +98,7 @@ export function buildTeacherScoreCsv(scoreboard: TeacherScoreboard): string {
 }
 
 export function buildTeacherAttendanceCsv(
-  summary: TeacherAttendanceSummary
+  summary: Pick<TeacherAttendanceSummary, "rows" | "totalSessions">
 ): string {
   const headers = [
     "ชื่อ",
@@ -141,16 +114,10 @@ export function buildTeacherAttendanceCsv(
   ];
 
   const rows = summary.rows.map((row) => {
-    const marked =
-      row.counts.PRESENT +
-      row.counts.LATE +
-      row.counts.EXCUSED +
-      row.counts.ABSENT;
-    const notMarked = Math.max(summary.totalSessions - marked, 0);
-    const attendanceRate =
-      marked > 0
-        ? ((row.counts.PRESENT + row.counts.LATE) / marked) * 100
-        : null;
+    const { marked, attendanceRate, notMarkedYet } = attendanceSummary(
+      row.counts,
+      summary.totalSessions
+    );
 
     return [
       row.student.firstName,
@@ -159,7 +126,7 @@ export function buildTeacherAttendanceCsv(
       row.counts.LATE,
       row.counts.EXCUSED,
       row.counts.ABSENT,
-      notMarked,
+      notMarkedYet,
       marked,
       summary.totalSessions,
       attendanceRate === null ? null : attendanceRate.toFixed(2),
