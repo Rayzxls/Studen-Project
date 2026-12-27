@@ -9,7 +9,7 @@ import {
 it("keeps student navigation on insights without accepting a different account or classroom-only columns", () => {
   const q = readStudentQuery({
     course: "abc",
-    studentId: "other",
+    studentId: "other", // dependency-gate-allow(student-id-symbol-review): untrusted account override must be ignored
     userId: "peer",
     role: "TEACHER",
     search: "ทบทวน",
@@ -18,7 +18,7 @@ it("keeps student navigation on insights without accepting a different account o
     sort: "due",
     dir: "desc",
   })!;
-  expect(q).not.toHaveProperty("studentId");
+  expect(q).not.toHaveProperty("studentId"); // dependency-gate-allow(student-id-symbol-review): verify the override is absent
   const href = new URL(teacherHref(q, { page: q.page }), "http://localhost");
   expect(href.pathname).toEqual("/dashboard/insights");
   expect(readStudentQuery(Object.fromEntries(href.searchParams))).toEqual(q);

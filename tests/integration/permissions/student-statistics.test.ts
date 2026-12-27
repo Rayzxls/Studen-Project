@@ -109,7 +109,7 @@ it("T07: switching classmates changes all three datasets; drafts, private detail
       },
     });
     const payload = JSON.stringify(first);
-    expect(payload).not.toMatch(/private-|previewGrade|enrollmentId|studentId/);
+    expect(payload).not.toMatch(/private-|previewGrade|enrollmentId|studentId/); // dependency-gate-allow(student-id-symbol-review): reject leaked enrollment keys in the response
     expect(payload).not.toContain(peer.id);
     expect(payload).not.toContain(otherStudentUserId);
 

@@ -71,7 +71,7 @@ it("limits the dashboard rate to own active marks on non-cancelled sessions by s
     by: ["status"],
     where: {
       enrollment: {
-        studentId: "me",
+        studentId: "me", // dependency-gate-allow(student-id-symbol-review): expect the authenticated account FK in the attendance filter
         removedAt: null,
         course: { archivedAt: null },
       },

@@ -18,6 +18,7 @@ import { attendanceSessions } from "@/lib/attendance/queries";
 import { bangkokDateTimeToUtc } from "@/lib/attendance/format";
 import { checkSubmissionWindow } from "@/lib/assignment/status";
 import { teacherOverview } from "./submissions";
+import { studentMembership } from "./membership";
 import { requiredPair } from "./submission-metrics";
 import { bangkokDayKey, bangkokWeekday, bangkokRange } from "./dates";
 import { courseLearnerGroup } from "@/lib/course/display";
@@ -67,9 +68,10 @@ export interface StudentActionCenter {
 }
 
 /** The KPI and the two previews use the same uncapped set of actionable work. */
-export async function getStudentWork(studentId: string, now = new Date()) {
+export async function getStudentWork(studentUserId: string, now = new Date()) {
+  const member = studentMembership(studentUserId);
   const memberships = await db.enrollment.findMany({
-    where: { studentId, removedAt: null, course: { archivedAt: null } },
+    where: { ...member, course: { archivedAt: null } },
     select: {
       id: true,
       enrolledAt: true,
@@ -83,7 +85,7 @@ export async function getStudentWork(studentId: string, now = new Date()) {
               submissionClosed: false,
               submissions: {
                 none: {
-                  enrollment: { studentId, removedAt: null },
+                  enrollment: member,
                   status: { in: ["SUBMITTED", "LATE_SUBMITTED", "GRADED"] },
                 },
               },
@@ -95,7 +97,7 @@ export async function getStudentWork(studentId: string, now = new Date()) {
               autoCloseAtDue: true,
               submissionClosed: true,
               submissions: {
-                where: { enrollment: { studentId, removedAt: null } },
+                where: { enrollment: member },
                 select: {
                   enrollmentId: true,
                   updatedAt: true,
@@ -152,12 +154,12 @@ export async function getStudentWork(studentId: string, now = new Date()) {
 }
 
 export async function getStudentActionCenter(
-  studentId: string,
+  studentUserId: string,
   now: Date = new Date()
 ): Promise<StudentActionCenter> {
-  const member = { studentId, removedAt: null };
+  const member = studentMembership(studentUserId);
   const [work, scoreRows] = await Promise.all([
-    getStudentWork(studentId, now),
+    getStudentWork(studentUserId, now),
     db.scoreItem.findMany({
       where: {
         course: { archivedAt: null, enrollments: { some: member } },

@@ -4,6 +4,7 @@ import {
   countAttendanceMarks,
 } from "@/lib/attendance/queries";
 import type { DateRange } from "./dates";
+import { studentMembership } from "./membership";
 
 /** Combine own marks across active courses before rounding the dashboard KPI. */
 export async function getStudentAttendanceRate(
@@ -12,8 +13,7 @@ export async function getStudentAttendanceRate(
 ): Promise<number | null> {
   const counts = await countAttendanceMarks({
     enrollment: {
-      studentId: studentUserId,
-      removedAt: null,
+      ...studentMembership(studentUserId),
       course: { archivedAt: null },
     },
     session: attendanceSessions(range),

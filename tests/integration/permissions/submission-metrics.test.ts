@@ -29,12 +29,12 @@ afterEach(async () => {
 it("keeps owner, membership, publication, deadlines and status consistent across live queries", async () => {
   const { courseOfferingId, teacherUserId, studentUserId } = ctx;
   const member = await db.enrollment.create({
-    data: { courseOfferingId, studentId: studentUserId, enrolledAt: before },
+    data: { courseOfferingId, studentId: studentUserId, enrolledAt: before }, // dependency-gate-allow(student-id-symbol-review): fixture links Enrollment to Student.userId
   });
   const former = await db.enrollment.create({
     data: {
       courseOfferingId,
-      studentId: ctx.otherStudentUserId,
+      studentId: ctx.otherStudentUserId, // dependency-gate-allow(student-id-symbol-review): removed member's account FK
       removedAt: now,
     },
   });
@@ -102,7 +102,7 @@ it("keeps owner, membership, publication, deadlines and status consistent across
       teacherId: teacherUserId,
       name: "second",
       classCode: ctx.prefix + "-second",
-      enrollments: { create: { studentId: studentUserId } },
+      enrollments: { create: { studentId: studentUserId } }, // dependency-gate-allow(student-id-symbol-review): same account in a second course
     },
   });
   try {
@@ -228,7 +228,7 @@ it("keeps owner, membership, publication, deadlines and status consistent across
 it("keeps all review groups, closes work exactly at the deadline and reads archived reports only explicitly", async () => {
   const { courseOfferingId, teacherUserId, studentUserId } = ctx;
   const member = await db.enrollment.create({
-    data: { courseOfferingId, studentId: studentUserId, enrolledAt: before },
+    data: { courseOfferingId, studentId: studentUserId, enrolledAt: before }, // dependency-gate-allow(student-id-symbol-review): fixture links Enrollment to Student.userId
   });
   const base = {
     courseOfferingId,

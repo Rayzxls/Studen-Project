@@ -13,7 +13,11 @@ vi.mock("@/lib/db/client", () => ({ db: queries }));
 // Monday 00:15 in Bangkok, still Sunday in UTC.
 const now = new Date("2026-01-04T17:15:00Z");
 const course = { id: "course", name: "ภาษาไทย", learnerGroupLabel: " ม.1 " };
-const member = { studentId: "mine", removedAt: null };
+const membershipFor = (userId: string) => ({
+  studentId: userId, // dependency-gate-allow(student-id-symbol-review): expect Enrollment FK to match the signed-in user
+  removedAt: null,
+});
+const member = membershipFor("mine");
 const live = {
   cancelledAt: null,
   deletedAt: null,
@@ -76,17 +80,17 @@ it("uses only active memberships and this student's submissions, including when 
   });
   expect(load.select.submissions.where).toEqual({ enrollment: member });
   await getStudentOverview("next", now);
-  expect(queries.enrollment.findMany.mock.lastCall![0].where.studentId).toBe(
-    "next"
+  const nextMember = membershipFor("next");
+  expect(queries.enrollment.findMany.mock.lastCall![0].where).toMatchObject(
+    nextMember
   );
   expect(
     queries.scoreItem.findMany.mock.lastCall![0].select.entries.where.enrollment
-      .studentId
-  ).toBe("next");
+  ).toEqual(nextMember);
   expect(
     queries.timetableSlot.findMany.mock.lastCall![0].where.course.enrollments
-      .some.studentId
-  ).toBe("next");
+      .some
+  ).toEqual(nextMember);
 });
 
 it("does not cap actionable lists or count returned work twice", async () => {

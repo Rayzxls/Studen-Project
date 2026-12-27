@@ -7,6 +7,7 @@ import {
   studentAssignment,
 } from "@/lib/publishing/visibility";
 import { slotMinutes, type DateRange } from "./dates";
+import { studentMembership } from "./membership";
 import { submissionSnapshot, summarizeSubmissions } from "./submission-metrics";
 
 export interface TeacherStats {
@@ -25,13 +26,13 @@ const submissionFields = {
   _count: { select: { versions: true } },
 } as const;
 
-/** Use the authenticated student's ID. Closed work still belongs in the
+/** Use the signed-in account's User.id. Closed work still belongs in the
  * history; unlike the action center this has no submission-window filter. */
 export async function getStudentSubmissionStats(
-  studentId: string,
+  studentUserId: string,
   now = new Date()
 ) {
-  const membership = { studentId, removedAt: null };
+  const membership = studentMembership(studentUserId);
   const enrollments = await db.enrollment.findMany({
     where: { ...membership, course: { archivedAt: null } },
     orderBy: [{ course: { name: "asc" } }, { courseOfferingId: "asc" }],
@@ -94,7 +95,11 @@ export const teacherOverview = cache(
         },
         enrollments: {
           where: { removedAt: null },
-          select: { id: true, studentId: true, enrolledAt: true },
+          select: {
+            id: true,
+            studentId: true, // dependency-gate-allow(student-id-symbol-review): enrollment account FK for distinct head count
+            enrolledAt: true,
+          },
         },
         assignments: {
           where: studentAssignment(now),
@@ -121,7 +126,9 @@ export const teacherOverview = cache(
     const summaries = courses.map(
       ({ enrollments, assignments, timetableSlots, _count, ...course }) => {
         const metrics = summarizeSubmissions(enrollments, assignments);
-        for (const member of enrollments) students.add(member.studentId);
+        for (const member of enrollments) {
+          students.add(member.studentId); // dependency-gate-allow(student-id-symbol-review): count each internal User.id once across courses
+        }
         for (const slot of timetableSlots) {
           stats.weeklyTeachingMinutes += slotMinutes(
             slot.startTime,

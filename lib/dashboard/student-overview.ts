@@ -12,8 +12,8 @@ export interface StudentOverview extends StudentActionCenter {
   today: (TodayClass & { slotId: string })[];
 }
 
-async function currentTimetable(studentId: string, now: Date) {
-  const slots = await getStudentTodaySchedule(studentId, now);
+async function currentTimetable(studentUserId: string, now: Date) {
+  const slots = await getStudentTodaySchedule(studentUserId, now);
   if (!slots.length) return [];
 
   // Unopened classes exist only in the timetable. A cancellation affects a
@@ -48,15 +48,15 @@ async function currentTimetable(studentId: string, now: Date) {
     );
 }
 
-/** Use only the student ID from the authenticated dashboard session. These
+/** Use only the User.id from the authenticated dashboard session. These
  * lists describe the current day / open work, independent of report filters. */
 export async function getStudentOverview(
-  studentId: string,
+  studentUserId: string,
   now = new Date()
 ): Promise<StudentOverview> {
   const [work, today] = await Promise.all([
-    getStudentActionCenter(studentId, now),
-    currentTimetable(studentId, now),
+    getStudentActionCenter(studentUserId, now),
+    currentTimetable(studentUserId, now),
   ]);
   return { ...work, today };
 }

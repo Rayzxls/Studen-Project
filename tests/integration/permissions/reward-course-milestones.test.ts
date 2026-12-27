@@ -8,7 +8,7 @@ import {
 } from "./_reward-fixtures";
 
 import { db } from "@/lib/db/client";
-import { Conflict, Forbidden } from "@/lib/errors";
+import { Conflict, Forbidden, Unauthorized } from "@/lib/errors";
 import * as claimEvents from "@/lib/reward/claim-events";
 import {
   archiveCourseRewardTier,
@@ -215,7 +215,22 @@ describeReward("Course Score Milestone permissions and claim lifecycle", () => {
     ).rejects.toBeInstanceOf(Forbidden);
     data.set("confirm", "yes");
     expect(await changeCourseRewardAction({}, data)).toHaveProperty("error");
+    // A mismatched role invalidates the session before authorization.
     as(ctx.teacherUserId, "ADMIN");
+    await expect(
+      resolveCourseRewardClaimAction({}, data)
+    ).rejects.toBeInstanceOf(Unauthorized);
+    // An authenticated administrator is still not the course teacher.
+    const admin = await db.user.create({
+      data: {
+        identifier: ctx.prefix + "_admin@test.local",
+        passwordHash: "disabled",
+        role: "ADMIN",
+        admin: { create: { firstName: "Test", lastName: "Admin" } },
+      },
+      select: { id: true },
+    });
+    as(admin.id, "ADMIN");
     await expect(
       resolveCourseRewardClaimAction({}, data)
     ).rejects.toBeInstanceOf(Forbidden);
