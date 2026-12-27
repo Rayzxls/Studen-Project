@@ -1,5 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
+import { archiveCourseAction } from "@/app/teacher/courses/[id]/settings/actions";
+import { ArchiveCourseDialog } from "@/components/course/archive-course-dialog";
 import {
   StudentCourseCardMenu,
   TeacherCourseCardMenu,
@@ -47,3 +49,37 @@ it("only offers leave to students", () => {
   expect(items).toHaveLength(1);
   expect(items[0]).toHaveAccessibleName("ออกจากวิชา");
 });
+
+it.each([
+  ["card", TeacherCourseCardMenu],
+  ["settings", ArchiveCourseDialog],
+] as const)(
+  "asks the teacher to acknowledge open rewards and grade warnings in %s",
+  async (_, Dialog) => {
+    vi.mocked(archiveCourseAction).mockResolvedValueOnce({
+      fieldErrors: {
+        gradeVersion: "0",
+        rewardPending: "2",
+        rewardApproved: "1",
+        rewardVersion: "latest",
+      },
+    });
+    const { container } = render(<Dialog {...course} />);
+    const form = container.querySelector("dialog form")!;
+    fireEvent.change(form.querySelector("textarea")!, {
+      target: { value: "จบภาคเรียนแล้ว" },
+    });
+    fireEvent.submit(form);
+    expect(await screen.findByText("ยังไม่ได้ประกาศเกรด")).toBeInTheDocument();
+    expect(form).toHaveTextContent("รอตรวจ 2 รายการ");
+    expect(form).toHaveTextContent("รอส่งมอบ 1 รายการ");
+    const ack = form.querySelector('[name="acknowledgedRewardVersion"]');
+    expect(ack).toBeRequired();
+    expect(ack).not.toBeChecked();
+    expect(ack).toHaveAttribute("value", "latest");
+    expect(form.querySelector("a")).toHaveAttribute(
+      "href",
+      "/teacher/courses/course-23/rewards"
+    );
+  }
+);

@@ -1,5 +1,8 @@
 "use client";
-import { ArchiveGradeWarning } from "./archive-course-dialog";
+import {
+  ArchiveGradeWarning,
+  ArchiveRewardWarning,
+} from "./archive-course-dialog";
 
 import { useEffect, useRef, useState } from "react";
 import { useActionState } from "react";
@@ -247,9 +250,15 @@ function CourseCardMenuShell({
               </span>
             </div>
             {role === "teacher" && (
-              <ArchiveGradeWarning
-                version={teacherState.fieldErrors?.gradeVersion}
-              />
+              <>
+                <ArchiveGradeWarning
+                  version={teacherState.fieldErrors?.gradeVersion}
+                />
+                <ArchiveRewardWarning
+                  courseId={courseId}
+                  errors={teacherState.fieldErrors}
+                />
+              </>
             )}
             {state.fieldErrors?.reason && (
               <p className="mt-1 text-xs text-red-700">

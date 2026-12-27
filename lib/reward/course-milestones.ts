@@ -1,7 +1,16 @@
+import {
+  ACTIVE_REWARD_ITEMS as ACTIVE_ITEMS,
+  syncRewardEligibility,
+} from "./notice-eligibility";
 import { Prisma, type CourseRewardClaimStatus } from "@prisma/client";
 
+import { lockScoreBudget } from "@/lib/scoring/course-budget";
+import { commandId, replay, recordRewardEvent } from "./claim-events";
+import { decideRewardTransition, type RewardDecision } from "./claim-policy";
 import { audit } from "@/lib/audit/log";
 import { db } from "@/lib/db/client";
+import { checkTierImage } from "./images";
+import { isRewardDraftId } from "./image-policy";
 import { Conflict, Forbidden, NotFound, ValidationError } from "@/lib/errors";
 import {
   courseRewardMilestoneMutationsEnabled,
@@ -10,8 +19,9 @@ import {
 } from "@/lib/reward/feature-flags";
 import {
   courseRewardScoreSnapshot,
-  highestEligibleCourseRewardTier,
-  normalizeCourseRewardResolutionReason,
+  POINTS,
+  LEGACY,
+  rewardEligibility,
   normalizeCourseRewardTierInput,
   scoreSnapshotMeetsThreshold,
   type CourseRewardScoreSnapshot,
@@ -20,7 +30,7 @@ import {
 const TX_OPTIONS = {
   maxWait: 10_000,
   timeout: 20_000,
-  isolationLevel: "Serializable" as const,
+  isolationLevel: "ReadCommitted" as const,
 };
 
 export type CourseRewardMilestoneContext = {
@@ -29,6 +39,8 @@ export type CourseRewardMilestoneContext = {
 };
 
 export type CourseRewardTierView = {
+  basis: string;
+  imageId: string | null;
   id: string;
   title: string;
   description: string | null;
@@ -39,6 +51,19 @@ export type CourseRewardTierView = {
 };
 
 export type CourseRewardClaimView = {
+  rowVersion: number;
+  replacesClaimId: string | null;
+  events: {
+    rowVersion: number;
+    fromStatus: string | null;
+    action: string;
+    earned: number;
+    possible: number;
+    reason: string | null;
+    createdAt: Date;
+  }[];
+  basis: string;
+  snapshotImageId: string | null;
   id: string;
   tierId: string;
   enrollmentId: string;
@@ -59,13 +84,29 @@ export type CourseRewardClaimView = {
 };
 
 export type TeacherCourseRewardMilestoneDashboard = {
+  planned: number;
   courseOfferingId: string;
   tiers: CourseRewardTierView[];
-  pendingClaims: TeacherCourseRewardClaimItem[];
+  pendingClaims: (TeacherCourseRewardClaimItem & {
+    currentScore: CourseRewardScoreSnapshot | null;
+    qualified: boolean;
+  })[];
   recentClaims: TeacherCourseRewardClaimItem[];
+  awaitingEvidence: {
+    id: string;
+    snapshotTierTitle: string;
+    snapshotTierRequiredScore: number;
+    enrollment: { student: { firstName: string; lastName: string } };
+  }[];
 };
 
-export type TeacherCourseRewardClaimItem = CourseRewardClaimView & {
+export type TeacherCourseRewardClaimItem = Omit<
+  CourseRewardClaimView,
+  "events"
+> & {
+  events: (CourseRewardClaimView["events"][number] & {
+    internalNote: string | null;
+  })[];
   student: {
     userId: string;
     firstName: string;
@@ -78,13 +119,14 @@ export type StudentCourseRewardTierItem = CourseRewardTierView & {
   latestClaim: CourseRewardClaimView | null;
 };
 
-export type StudentCourseRewardMilestoneDashboard = {
+export type StudentCourseRewardMilestoneDashboard = ReturnType<
+  typeof rewardEligibility
+> & {
   courseOfferingId: string;
   enrollmentId: string;
   score: CourseRewardScoreSnapshot | null;
   tiers: StudentCourseRewardTierItem[];
   claims: CourseRewardClaimView[];
-  claimableTierId: string | null;
   pendingClaimId: string | null;
 };
 
@@ -100,6 +142,22 @@ function claimView(claim: ClaimProjection): CourseRewardClaimView {
 }
 
 const CLAIM_SELECT = {
+  rowVersion: true,
+  replacesClaimId: true,
+  events: {
+    select: {
+      rowVersion: true,
+      fromStatus: true,
+      action: true,
+      earned: true,
+      possible: true,
+      reason: true,
+      createdAt: true,
+    },
+    orderBy: { rowVersion: "asc" },
+  },
+  basis: true,
+  snapshotImageId: true,
   id: true,
   tierId: true,
   enrollmentId: true,
@@ -124,7 +182,9 @@ function tierSnapshotData(
   snapshot: CourseRewardScoreSnapshot
 ) {
   return {
+    basis: POINTS,
     snapshotTierTitle: tier.title,
+    snapshotImageId: tier.imageId,
     snapshotTierDescription: tier.description,
     snapshotTierFulfillmentInstructions: tier.fulfillmentInstructions,
     snapshotTierRequiredScore: tier.requiredScore,
@@ -136,6 +196,8 @@ function tierSnapshotData(
 }
 
 export async function createCourseRewardTier(input: {
+  imageId?: string | null;
+  draftId?: string;
   courseOfferingId: string;
   title: string;
   description?: string | null;
@@ -158,6 +220,7 @@ export async function createCourseRewardTier(input: {
 
   try {
     return await db.$transaction(async (tx) => {
+      await lockScoreBudget(tx, input.courseOfferingId);
       const course = await tx.courseOffering.findUnique({
         where: { id: input.courseOfferingId },
         select: { id: true, name: true, teacherId: true, archivedAt: true },
@@ -170,15 +233,26 @@ export async function createCourseRewardTier(input: {
         throw new Forbidden("course_reward_course_archived");
       }
 
+      const imageId = input.imageId ?? null;
+      if (imageId !== null) {
+        if (!input.draftId || !isRewardDraftId(input.draftId, course.id))
+          throw new Forbidden("course_reward_not_course_owner");
+        await checkTierImage(tx, imageId, input.draftId, input.ctx.actorUserId);
+      }
       const tier = await tx.courseRewardTier.create({
         data: {
+          id: imageId ? input.draftId : undefined,
+          imageId,
           courseOfferingId: course.id,
           ...normalized,
+          basis: POINTS,
           createdAt: now,
           revisions: {
             create: {
               version: 1,
+              imageId,
               ...normalized,
+              basis: POINTS,
               archivedAt: null,
               actorUserId: input.ctx.actorUserId,
               createdAt: now,
@@ -190,6 +264,8 @@ export async function createCourseRewardTier(input: {
           title: true,
           description: true,
           fulfillmentInstructions: true,
+          basis: true,
+          imageId: true,
           requiredScore: true,
           version: true,
           archivedAt: true,
@@ -206,12 +282,14 @@ export async function createCourseRewardTier(input: {
           targetLabel: `${tier.title} (${course.name})`,
           after: {
             courseOfferingId: course.id,
+            imageId,
             requiredScore: tier.requiredScore,
             version: tier.version,
           },
         },
         tx
       );
+      await syncRewardEligibility(tx, input.courseOfferingId);
       return tier;
     }, TX_OPTIONS);
   } catch (error) {
@@ -260,6 +338,7 @@ async function loadEnrollmentClaimScope(
           teacherId: true,
           archivedAt: true,
           scoreItems: {
+            where: ACTIVE_ITEMS,
             select: {
               id: true,
               fullScore: true,
@@ -298,246 +377,363 @@ function scoreSnapshotFromScope(
   );
 }
 
-export async function claimHighestEligibleCourseReward(input: {
+async function eligibilityFor(
+  tx: Prisma.TransactionClient,
+  scope: EnrollmentClaimScope
+) {
+  const { enrollmentId, course } = scope;
+  const tiers = await tx.courseRewardTier.findMany({
+    where: { courseOfferingId: course.id, archivedAt: null },
+    orderBy: [{ requiredScore: "asc" }, { id: "asc" }],
+    select: {
+      id: true,
+      title: true,
+      description: true,
+      fulfillmentInstructions: true,
+      imageId: true,
+      basis: true,
+      requiredScore: true,
+      version: true,
+      archivedAt: true,
+      claims: {
+        where: { enrollmentId },
+        orderBy: { attempt: "desc" },
+        take: 1,
+        select: CLAIM_SELECT,
+      },
+    },
+  });
+  const history = await tx.courseRewardClaim.findMany({
+    where: {
+      enrollmentId,
+      status: { in: ["PENDING", "APPROVED", "FULFILLED"] },
+    },
+    select: {
+      id: true,
+      tierId: true,
+      status: true,
+      basis: true,
+      snapshotTierRequiredScore: true,
+      legacyFloor: { select: { pointsFloor: true } },
+    },
+  });
+  const score = scoreSnapshotFromScope(scope);
+  const planned = scope.scoreItems.reduce(
+    (total, item) => total + item.fullScore,
+    0
+  );
+  const decision = rewardEligibility({
+    score,
+    tiers,
+    claims: history,
+    planned,
+  });
+  return {
+    score,
+    tiers,
+    decision,
+    pending: history.find(
+      (c) => c.status === "PENDING" || c.status === "APPROVED"
+    ),
+  };
+}
+
+// Same row lock as the score writers. Read committed gives the next statement
+// a fresh snapshot after waiting for an in-flight score update.
+async function lockEnrollment(tx: Prisma.TransactionClient, id: string) {
+  const row = await tx.enrollment.findUnique({
+    where: { id },
+    select: { courseOfferingId: true },
+  });
+  if (!row) throw new NotFound("course_reward_enrollment_not_found");
+  await lockScoreBudget(tx, row.courseOfferingId);
+  // After the course lock, wait for in-flight membership edits, then hold
+  // membership stable through the final score check and event write.
+  const [member] = await tx.$queryRaw<{ id: string }[]>`
+    SELECT e.id FROM "Enrollment" e
+    JOIN "Student" s ON s."userId"=e."studentId" -- dependency-gate-allow(student-id-symbol-review): internal Enrollment FK to User.id
+    JOIN "User" u ON u.id=s."userId"
+    WHERE e.id=${id} AND e."courseOfferingId"=${row.courseOfferingId} AND e."removedAt" IS NULL
+      AND NOT s.anonymized AND u."isActive" AND u."accountStatus"='ACTIVE'
+    FOR SHARE OF e,s,u`;
+  if (!member) throw new Forbidden("course_reward_enrollment_removed");
+}
+
+async function lockTier(tx: Prisma.TransactionClient, id: string) {
+  const row = await tx.courseRewardTier.findUnique({
+    where: { id },
+    select: { courseOfferingId: true },
+  });
+  if (!row) throw new NotFound("course_reward_tier_not_found");
+  await lockScoreBudget(tx, row.courseOfferingId);
+}
+
+type RequestInput = {
+  expectedTierId?: string;
+  expectedVersion?: number;
+  expectedCourseId?: string;
   enrollmentId: string;
   now?: Date;
   ctx: CourseRewardMilestoneContext;
-}): Promise<CourseRewardClaimView> {
-  if (!courseRewardMilestoneMutationsEnabled(input.ctx.env)) {
+  commandId?: string;
+};
+async function readClaim(tx: Prisma.TransactionClient, id: string) {
+  return claimView(
+    await tx.courseRewardClaim.findUniqueOrThrow({
+      where: { id },
+      select: CLAIM_SELECT,
+    })
+  );
+}
+export async function claimHighestEligibleCourseReward(
+  input: RequestInput
+): Promise<CourseRewardClaimView> {
+  if (!courseRewardMilestoneMutationsEnabled(input.ctx.env))
     throw new Forbidden("course_reward_milestone_mutations_disabled");
-  }
-  const now = input.now ?? new Date();
-
-  const execute = () =>
-    db.$transaction(async (tx) => {
-      const scope = await loadEnrollmentClaimScope(tx, input.enrollmentId);
-      if (scope.studentUserId !== input.ctx.actorUserId) {
-        throw new Forbidden("course_reward_claim_not_student");
-      }
-      if (scope.course.archivedAt !== null) {
-        throw new Forbidden("course_reward_course_archived");
-      }
-      if (scope.removedAt !== null) {
-        throw new Forbidden("course_reward_enrollment_removed");
-      }
-
-      const pending = await tx.courseRewardClaim.findFirst({
-        where: { enrollmentId: scope.enrollmentId, status: "PENDING" },
-        select: CLAIM_SELECT,
-      });
-      if (pending) return claimView(pending);
-
-      const snapshot = scoreSnapshotFromScope(scope);
-      if (!snapshot) throw new Conflict("course_reward_no_published_score");
-
-      const tiers = await tx.courseRewardTier.findMany({
-        where: {
-          courseOfferingId: scope.course.id,
-          archivedAt: null,
-        },
-        orderBy: [{ requiredScore: "desc" }, { id: "asc" }],
-        select: {
-          id: true,
-          title: true,
-          description: true,
-          fulfillmentInstructions: true,
-          requiredScore: true,
-          version: true,
-          archivedAt: true,
-          claims: {
-            where: { enrollmentId: scope.enrollmentId },
-            select: { attempt: true, status: true },
-            orderBy: { attempt: "desc" },
-          },
-        },
-      });
-      const available = tiers.filter(
-        (tier) =>
-          !tier.claims.some((claim) =>
-            (["PENDING", "FULFILLED", "SUPERSEDED"] as const).includes(
-              claim.status as "PENDING" | "FULFILLED" | "SUPERSEDED"
-            )
-          )
-      );
-      const selected = highestEligibleCourseRewardTier(available, snapshot);
-      if (!selected) throw new Conflict("course_reward_no_eligible_tier");
-
-      const selectedClaim = await tx.courseRewardClaim.create({
-        data: {
-          tierId: selected.id,
-          enrollmentId: scope.enrollmentId,
-          attempt: (selected.claims[0]?.attempt ?? 0) + 1,
-          status: "PENDING",
-          ...tierSnapshotData(selected, snapshot),
-          requestedAt: now,
-          createdAt: now,
-        },
-        select: CLAIM_SELECT,
-      });
-
-      const lowerEligible = available.filter(
-        (tier) =>
-          tier.id !== selected.id &&
-          tier.requiredScore < selected.requiredScore &&
-          scoreSnapshotMeetsThreshold(snapshot, tier.requiredScore)
-      );
-      if (lowerEligible.length > 0) {
-        await tx.courseRewardClaim.createMany({
-          data: lowerEligible.map((tier) => ({
-            tierId: tier.id,
-            enrollmentId: scope.enrollmentId,
-            attempt: (tier.claims[0]?.attempt ?? 0) + 1,
-            status: "SUPERSEDED" as const,
-            ...tierSnapshotData(tier, snapshot),
-            requestedAt: null,
-            resolvedAt: now,
-            supersededByClaimId: selectedClaim.id,
-            createdAt: now,
-          })),
-        });
-      }
-
-      await audit(
-        {
-          actorId: input.ctx.actorUserId,
-          actorRole: "STUDENT",
-          action: "COURSE_REWARD_CLAIM_REQUESTED",
-          targetType: "CourseRewardClaim",
-          targetId: selectedClaim.id,
-          targetLabel: `${selected.title} (${scope.course.name})`,
-          after: {
-            enrollmentId: scope.enrollmentId,
-            courseOfferingId: scope.course.id,
-            tierId: selected.id,
-            requiredScore: selected.requiredScore,
-            scorePercent: snapshot.percent,
-            earnedScore: snapshot.earnedScore,
-            publishedFullScore: snapshot.publishedFullScore,
-            supersededTierIds: lowerEligible.map((tier) => tier.id),
-          },
-        },
-        tx
-      );
-      return claimView(selectedClaim);
-    }, TX_OPTIONS);
-
-  try {
-    return await execute();
-  } catch (error) {
+  const actorId = input.ctx.actorUserId;
+  const id = commandId(input.commandId);
+  const key = JSON.stringify([
+    "REQUEST",
+    input.enrollmentId,
+    input.expectedTierId,
+    input.expectedVersion,
+  ]);
+  return db.$transaction(async (tx) => {
+    await lockEnrollment(tx, input.enrollmentId);
+    const scope = await loadEnrollmentClaimScope(tx, input.enrollmentId);
     if (
-      error instanceof Prisma.PrismaClientKnownRequestError &&
-      (error.code === "P2002" || error.code === "P2034")
-    ) {
-      const pending = await db.courseRewardClaim.findFirst({
-        where: {
-          enrollmentId: input.enrollmentId,
-          status: "PENDING",
-          enrollment: {
-            studentId: input.ctx.actorUserId, // dependency-gate-allow(student-id-symbol-review): internal Enrollment foreign key to User.id
-          },
-        },
-        select: CLAIM_SELECT,
-      });
-      if (pending) return claimView(pending);
+      scope.studentUserId !== actorId ||
+      (input.expectedCourseId !== undefined &&
+        scope.course.id !== input.expectedCourseId)
+    )
+      throw new Forbidden("course_reward_claim_not_student");
+    if (scope.removedAt)
+      throw new Forbidden("course_reward_enrollment_removed");
+    const previous = await replay(tx, id, actorId, key);
+    if (previous) return readClaim(tx, previous);
+    const { score, tiers, decision, pending } = await eligibilityFor(tx, scope);
+    if (pending) {
+      const existing = await readClaim(tx, pending.id);
+      if (
+        input.expectedTierId !== undefined &&
+        (input.expectedTierId !== existing.tierId ||
+          existing.snapshotTierVersion !== input.expectedVersion)
+      )
+        throw new Conflict("course_reward_claim_changed");
+      return existing;
     }
-    throw error;
-  }
+    if (decision.blocked)
+      throw new Conflict("course_reward_" + decision.blocked);
+    const tier = tiers.find((t) => t.id === decision.claimableTierId);
+    if (
+      (input.expectedTierId !== undefined &&
+        tier?.id !== input.expectedTierId) ||
+      (input.expectedVersion !== undefined &&
+        tier?.version !== input.expectedVersion)
+    )
+      throw new Conflict("course_reward_tier_changed");
+    if (!tier || !score) throw new Conflict("course_reward_no_eligible_tier");
+    return insertRequest(
+      tx,
+      scope,
+      tier,
+      score,
+      id,
+      key,
+      input.now ?? new Date()
+    );
+  }, TX_OPTIONS);
 }
 
-export async function resolveCourseRewardClaim(input: {
+async function insertRequest(
+  tx: Prisma.TransactionClient,
+  scope: EnrollmentClaimScope,
+  tier: Awaited<ReturnType<typeof eligibilityFor>>["tiers"][number],
+  score: CourseRewardScoreSnapshot,
+  id: string,
+  key: string,
+  now: Date,
+  replacesClaimId?: string
+) {
+  const claim = await tx.courseRewardClaim.create({
+    data: {
+      rowVersion: 1,
+      tierId: tier.id,
+      enrollmentId: scope.enrollmentId,
+      attempt: (tier.claims[0]?.attempt ?? 0) + 1,
+      status: "PENDING",
+      replacesClaimId,
+      ...tierSnapshotData(tier, score),
+      requestedAt: now,
+      createdAt: now,
+    },
+    select: CLAIM_SELECT,
+  });
+  await recordRewardEvent(tx, {
+    commandId: id,
+    requestKey: key,
+    actorId: scope.studentUserId,
+    claim,
+    score,
+    eligible: true,
+    fromStatus: null,
+    action: replacesClaimId ? "REPLACED" : "REQUESTED",
+    recipientId: scope.course.teacherId,
+    courseOfferingId: scope.course.id,
+  });
+  return readClaim(tx, claim.id);
+}
+
+type DecisionInput = {
   claimId: string;
-  outcome: "FULFILLED" | "REJECTED";
+  outcome: RewardDecision;
+  expectedVersion: number;
+  expectedCourseId?: string;
+  commandId?: string;
   reason?: string | null;
+  internalNote?: string | null;
+  expectedTierId?: string;
+  expectedTierVersion?: number;
   now?: Date;
   ctx: CourseRewardMilestoneContext;
-}): Promise<CourseRewardClaimView> {
-  if (!courseRewardMilestoneMutationsEnabled(input.ctx.env)) {
+};
+
+export async function resolveCourseRewardClaim(
+  input: DecisionInput
+): Promise<CourseRewardClaimView> {
+  if (!courseRewardMilestoneMutationsEnabled(input.ctx.env))
     throw new Forbidden("course_reward_milestone_mutations_disabled");
-  }
-
-  let reason: string | null;
-  try {
-    reason = normalizeCourseRewardResolutionReason(input.reason, {
-      required: input.outcome === "REJECTED",
-    });
-  } catch (error) {
-    policyValidation(error);
-  }
-  const now = input.now ?? new Date();
-
+  const { outcome, claimId, expectedVersion } = input;
+  const actorId = input.ctx.actorUserId;
+  const student = outcome === "CANCELLED" || outcome === "REPLACED";
+  const id = commandId(input.commandId);
+  const note = input.internalNote?.trim() || null;
+  if (note && (student || note.length > 500))
+    throw new ValidationError({ reward: "invalid_internal_note" });
+  const key = JSON.stringify([
+    outcome,
+    claimId,
+    expectedVersion,
+    input.expectedTierId,
+    input.expectedTierVersion,
+    input.reason?.trim() || null,
+    note,
+  ]);
   return db.$transaction(async (tx) => {
-    const claim = await tx.courseRewardClaim.findUnique({
-      where: { id: input.claimId },
-      select: {
-        id: true,
-        status: true,
-        snapshotTierTitle: true,
-        tier: {
-          select: {
-            course: {
-              select: {
-                id: true,
-                name: true,
-                teacherId: true,
-                archivedAt: true,
-              },
-            },
-          },
-        },
-        enrollment: { select: { removedAt: true } },
-      },
+    const row = await tx.courseRewardClaim.findUnique({
+      where: { id: claimId },
+      select: { enrollmentId: true },
     });
-    if (!claim) throw new NotFound("course_reward_claim_not_found");
-    if (claim.tier.course.teacherId !== input.ctx.actorUserId) {
-      throw new Forbidden("course_reward_not_course_owner");
-    }
-    if (claim.tier.course.archivedAt !== null) {
-      throw new Forbidden("course_reward_course_archived");
-    }
-    if (claim.enrollment.removedAt !== null) {
+    if (!row) throw new NotFound("course_reward_claim_not_found");
+    await lockEnrollment(tx, row.enrollmentId);
+    const scope = await loadEnrollmentClaimScope(tx, row.enrollmentId);
+    if (scope.removedAt)
       throw new Forbidden("course_reward_enrollment_removed");
-    }
-    if (claim.status !== "PENDING") {
-      throw new Conflict("course_reward_claim_already_resolved");
-    }
-
-    const updated = await tx.courseRewardClaim.updateMany({
-      where: { id: claim.id, status: "PENDING" },
-      data: {
-        status: input.outcome,
-        resolvedAt: now,
-        resolvedByUserId: input.ctx.actorUserId,
-        resolutionReason: reason,
+    const courseOfferingId = scope.course.id;
+    if (
+      input.expectedCourseId !== undefined &&
+      input.expectedCourseId !== courseOfferingId
+    )
+      throw new Forbidden("course_reward_tiers_forbidden");
+    if (
+      student
+        ? scope.studentUserId !== actorId
+        : scope.course.teacherId !== actorId
+    )
+      throw new Forbidden(
+        student
+          ? "course_reward_claim_not_student"
+          : "course_reward_not_course_owner"
+      );
+    const previous = await replay(tx, id, actorId, key);
+    if (previous) return readClaim(tx, previous);
+    const current = await tx.courseRewardClaim.findFirst({
+      where: {
+        id: claimId,
+        tier: { courseOfferingId },
+        enrollmentId: scope.enrollmentId,
       },
-    });
-    if (updated.count !== 1) {
-      throw new Conflict("course_reward_claim_already_resolved");
-    }
-
-    const resolved = await tx.courseRewardClaim.findUniqueOrThrow({
-      where: { id: claim.id },
       select: CLAIM_SELECT,
     });
-    await audit(
-      {
-        actorId: input.ctx.actorUserId,
-        actorRole: "TEACHER",
-        action:
-          input.outcome === "FULFILLED"
-            ? "COURSE_REWARD_CLAIM_FULFILLED"
-            : "COURSE_REWARD_CLAIM_REJECTED",
-        targetType: "CourseRewardClaim",
-        targetId: claim.id,
-        targetLabel: `${claim.snapshotTierTitle} (${claim.tier.course.name})`,
-        reason: reason ?? undefined,
-        after: {
-          courseOfferingId: claim.tier.course.id,
-          status: input.outcome,
-        },
-      },
-      tx
+    if (!current || current.rowVersion !== expectedVersion)
+      throw new Conflict("course_reward_claim_changed");
+    const score = scoreSnapshotFromScope(scope);
+    const eligible =
+      !!score &&
+      scoreSnapshotMeetsThreshold(
+        score,
+        current.snapshotTierRequiredScore,
+        current.basis
+      );
+    let decision;
+    try {
+      decision = decideRewardTransition(
+        current.status,
+        outcome,
+        eligible,
+        input.reason
+      );
+    } catch (error) {
+      if (error instanceof Conflict) throw error;
+      policyValidation(error);
+    }
+    const { status, reason } = decision;
+    const now = input.now ?? new Date();
+    const closed = status !== "APPROVED" && status !== "PENDING";
+
+    const replacing = outcome === "REPLACED";
+    const alternative = replacing ? await eligibilityFor(tx, scope) : null;
+    const tier = alternative?.tiers.find(
+      (t) => t.id === alternative.decision.replacementTierId
     );
-    return claimView(resolved);
+    if (
+      replacing &&
+      (!tier ||
+        tier.id !== input.expectedTierId ||
+        tier.version !== input.expectedTierVersion ||
+        !score)
+    )
+      throw new Conflict("course_reward_tier_changed");
+    const updated = await tx.courseRewardClaim.updateMany({
+      where: {
+        id: claimId,
+        status: current.status,
+        rowVersion: expectedVersion,
+      },
+      data: {
+        status,
+        rowVersion: { increment: 1 },
+        resolvedAt: closed ? now : null,
+        resolvedByUserId: closed ? actorId : null,
+        resolutionReason: closed ? reason : null,
+      },
+    });
+    if (updated.count !== 1) throw new Conflict("course_reward_claim_changed");
+    const claim = await readClaim(tx, claimId);
+    await recordRewardEvent(tx, {
+      commandId: replacing ? id + ":close" : id,
+      requestKey: key,
+      action: outcome === "WITHDRAW" ? "WITHDRAWN" : outcome,
+      actorId,
+      recipientId: replacing
+        ? null
+        : student
+          ? scope.course.teacherId
+          : scope.studentUserId,
+      claim,
+      fromStatus: current.status,
+      score,
+      eligible,
+      reason,
+      internalNote: note,
+      courseOfferingId,
+    });
+    // An approval or withdrawal is itself the notice. Rebase choices so
+    // the next score update cannot repeat this change as eligibility.
+    if (!closed) await syncRewardEligibility(tx, courseOfferingId, claimId);
+    if (replacing && tier && score)
+      return insertRequest(tx, scope, tier, score, id, key, now, claimId);
+    return readClaim(tx, claimId);
   }, TX_OPTIONS);
 }
 
@@ -555,6 +751,7 @@ export async function listCourseRewardTiers(input: {
       teacherId: true,
       enrollments: {
         where: {
+          removedAt: null,
           studentId: input.ctx.actorUserId, // dependency-gate-allow(student-id-symbol-review): internal Enrollment foreign key to User.id
         },
         select: { id: true },
@@ -579,6 +776,8 @@ export async function listCourseRewardTiers(input: {
       title: true,
       description: true,
       fulfillmentInstructions: true,
+      basis: true,
+      imageId: true,
       requiredScore: true,
       version: true,
       archivedAt: true,
@@ -587,6 +786,10 @@ export async function listCourseRewardTiers(input: {
 }
 
 export async function updateCourseRewardTier(input: {
+  expectedCourseId?: string;
+  confirmPointConversion?: boolean;
+  imageId?: string | null;
+  expectedVersion?: number;
   tierId: string;
   title: string;
   description?: string | null;
@@ -609,10 +812,13 @@ export async function updateCourseRewardTier(input: {
 
   try {
     return await db.$transaction(async (tx) => {
+      await lockTier(tx, input.tierId);
       const current = await tx.courseRewardTier.findUnique({
         where: { id: input.tierId },
         select: {
           id: true,
+          basis: true,
+          imageId: true,
           version: true,
           archivedAt: true,
           course: {
@@ -621,6 +827,12 @@ export async function updateCourseRewardTier(input: {
         },
       });
       if (!current) throw new NotFound("course_reward_tier_not_found");
+      if (
+        input.expectedCourseId !== undefined &&
+        input.expectedCourseId !== current.course.id
+      ) {
+        throw new NotFound("course_reward_tier_not_found");
+      }
       if (current.course.teacherId !== input.ctx.actorUserId) {
         throw new Forbidden("course_reward_not_course_owner");
       }
@@ -628,10 +840,21 @@ export async function updateCourseRewardTier(input: {
         throw new Forbidden("course_reward_tier_archived");
       }
 
+      if (
+        input.expectedVersion !== undefined &&
+        input.expectedVersion !== current.version
+      )
+        throw new Conflict("course_reward_tier_changed");
+      const imageId =
+        input.imageId === undefined ? current.imageId : input.imageId;
+      if (current.basis === LEGACY && !input.confirmPointConversion)
+        throw new Conflict("course_reward_legacy_tiers");
+      if (imageId !== null && imageId !== current.imageId)
+        await checkTierImage(tx, imageId, current.id, input.ctx.actorUserId);
       const nextVersion = current.version + 1;
       const updated = await tx.courseRewardTier.updateMany({
         where: { id: current.id, version: current.version, archivedAt: null },
-        data: { ...normalized, version: nextVersion },
+        data: { ...normalized, basis: POINTS, imageId, version: nextVersion },
       });
       if (updated.count !== 1) {
         throw new Conflict("course_reward_tier_changed");
@@ -640,7 +863,9 @@ export async function updateCourseRewardTier(input: {
         data: {
           tierId: current.id,
           version: nextVersion,
+          imageId,
           ...normalized,
+          basis: POINTS,
           archivedAt: null,
           actorUserId: input.ctx.actorUserId,
           createdAt: now,
@@ -653,6 +878,8 @@ export async function updateCourseRewardTier(input: {
           title: true,
           description: true,
           fulfillmentInstructions: true,
+          basis: true,
+          imageId: true,
           requiredScore: true,
           version: true,
           archivedAt: true,
@@ -666,7 +893,9 @@ export async function updateCourseRewardTier(input: {
           targetType: "CourseRewardTier",
           targetId: tier.id,
           targetLabel: `${tier.title} (${current.course.name})`,
+          before: { imageId: current.imageId, basis: current.basis },
           after: {
+            imageId,
             courseOfferingId: current.course.id,
             requiredScore: tier.requiredScore,
             version: tier.version,
@@ -674,6 +903,7 @@ export async function updateCourseRewardTier(input: {
         },
         tx
       );
+      await syncRewardEligibility(tx, current.course.id);
       return tier;
     }, TX_OPTIONS);
   } catch (error) {
@@ -688,6 +918,9 @@ export async function updateCourseRewardTier(input: {
 }
 
 export async function archiveCourseRewardTier(input: {
+  expectedVersion?: number;
+  expectedCourseId?: string;
+  expectedOpen?: number;
   tierId: string;
   now?: Date;
   ctx: CourseRewardMilestoneContext;
@@ -698,6 +931,7 @@ export async function archiveCourseRewardTier(input: {
   const now = input.now ?? new Date();
 
   return db.$transaction(async (tx) => {
+    await lockTier(tx, input.tierId);
     const current = await tx.courseRewardTier.findUnique({
       where: { id: input.tierId },
       select: {
@@ -705,6 +939,8 @@ export async function archiveCourseRewardTier(input: {
         title: true,
         description: true,
         fulfillmentInstructions: true,
+        basis: true,
+        imageId: true,
         requiredScore: true,
         version: true,
         archivedAt: true,
@@ -720,7 +956,26 @@ export async function archiveCourseRewardTier(input: {
     if (current.course.archivedAt !== null) {
       throw new Forbidden("course_reward_course_archived");
     }
+    if (
+      input.expectedCourseId !== undefined &&
+      input.expectedCourseId !== current.course.id
+    )
+      throw new NotFound("course_reward_tier_not_found");
     if (current.archivedAt !== null) return current;
+    if (
+      (input.expectedVersion !== undefined &&
+        input.expectedVersion !== current.version) ||
+      (input.expectedOpen !== undefined &&
+        input.expectedOpen !==
+          (await tx.courseRewardClaim.count({
+            where: {
+              tierId: current.id,
+              status: { in: ["PENDING", "APPROVED"] },
+              enrollment: { removedAt: null },
+            },
+          })))
+    )
+      throw new Conflict("course_reward_tier_changed");
 
     const nextVersion = current.version + 1;
     const updated = await tx.courseRewardTier.updateMany({
@@ -734,7 +989,9 @@ export async function archiveCourseRewardTier(input: {
       data: {
         tierId: current.id,
         version: nextVersion,
+        basis: current.basis,
         title: current.title,
+        imageId: current.imageId,
         description: current.description,
         fulfillmentInstructions: current.fulfillmentInstructions,
         requiredScore: current.requiredScore,
@@ -750,6 +1007,8 @@ export async function archiveCourseRewardTier(input: {
         title: true,
         description: true,
         fulfillmentInstructions: true,
+        basis: true,
+        imageId: true,
         requiredScore: true,
         version: true,
         archivedAt: true,
@@ -772,12 +1031,17 @@ export async function archiveCourseRewardTier(input: {
       },
       tx
     );
+    await syncRewardEligibility(tx, current.course.id);
     return tier;
   }, TX_OPTIONS);
 }
 
 const CLAIM_WITH_STUDENT_SELECT = {
   ...CLAIM_SELECT,
+  events: {
+    ...CLAIM_SELECT.events,
+    select: { ...CLAIM_SELECT.events.select, internalNote: true },
+  },
   enrollment: {
     select: {
       student: {
@@ -825,45 +1089,109 @@ export async function getTeacherCourseRewardMilestoneDashboard(input: {
     throw new Forbidden("course_reward_not_course_owner");
   }
 
-  const [tiers, pendingClaims, recentClaims] = await Promise.all([
-    db.courseRewardTier.findMany({
-      where: { courseOfferingId: course.id, archivedAt: null },
-      orderBy: [{ requiredScore: "asc" }, { id: "asc" }],
-      select: {
-        id: true,
-        title: true,
-        description: true,
-        fulfillmentInstructions: true,
-        requiredScore: true,
-        version: true,
-        archivedAt: true,
-      },
-    }),
-    db.courseRewardClaim.findMany({
-      where: {
-        status: "PENDING",
-        tier: { courseOfferingId: course.id },
-        enrollment: { removedAt: null },
-      },
-      orderBy: [{ requestedAt: "asc" }, { id: "asc" }],
-      select: CLAIM_WITH_STUDENT_SELECT,
-    }),
-    db.courseRewardClaim.findMany({
-      where: {
-        status: { in: ["FULFILLED", "REJECTED"] },
-        tier: { courseOfferingId: course.id },
-      },
-      orderBy: [{ resolvedAt: "desc" }, { id: "desc" }],
-      take: 20,
-      select: CLAIM_WITH_STUDENT_SELECT,
-    }),
-  ]);
+  const [tiers, pendingClaims, recentClaims, awaitingEvidence] =
+    await Promise.all([
+      db.courseRewardTier.findMany({
+        where: { courseOfferingId: course.id, archivedAt: null },
+        orderBy: [{ requiredScore: "asc" }, { id: "asc" }],
+        select: {
+          id: true,
+          title: true,
+          description: true,
+          fulfillmentInstructions: true,
+          basis: true,
+          imageId: true,
+          requiredScore: true,
+          version: true,
+          archivedAt: true,
+        },
+      }),
+      db.courseRewardClaim.findMany({
+        where: {
+          status: { in: ["PENDING", "APPROVED"] },
+          tier: { courseOfferingId: course.id },
+          enrollment: { removedAt: null },
+        },
+        orderBy: [{ requestedAt: "asc" }, { id: "asc" }],
+        select: CLAIM_WITH_STUDENT_SELECT,
+      }),
+      db.courseRewardClaim.findMany({
+        where: {
+          status: { in: ["FULFILLED", "REJECTED", "CANCELLED", "REPLACED"] },
+          tier: { courseOfferingId: course.id },
+        },
+        orderBy: [{ resolvedAt: "desc" }, { id: "desc" }],
+        take: 20,
+        select: CLAIM_WITH_STUDENT_SELECT,
+      }),
+      // These may be much older than the recent history window. Never infer
+      // points from a percentage, or expose another learner's hold to students.
+      db.courseRewardClaim.findMany({
+        where: {
+          status: "FULFILLED",
+          basis: LEGACY,
+          legacyFloor: null,
+          tier: { courseOfferingId: course.id },
+          enrollment: { removedAt: null },
+        },
+        orderBy: [{ resolvedAt: "desc" }, { id: "asc" }],
+        select: {
+          id: true,
+          snapshotTierTitle: true,
+          snapshotTierRequiredScore: true,
+          enrollment: {
+            select: {
+              student: { select: { firstName: true, lastName: true } },
+            },
+          },
+        },
+      }),
+    ]);
 
+  const items = await db.scoreItem.findMany({
+    where: { courseOfferingId: course.id, ...ACTIVE_ITEMS },
+    select: {
+      id: true,
+      fullScore: true,
+      publishedAt: true,
+      entries: {
+        where: {
+          enrollmentId: { in: pendingClaims.map((c) => c.enrollmentId) },
+        },
+        select: { scoreItemId: true, value: true, enrollmentId: true },
+      },
+    },
+  });
+  const byStudent = new Map<string, { scoreItemId: string; value: number }[]>();
+  for (const item of items)
+    for (const entry of item.entries) {
+      const rows = byStudent.get(entry.enrollmentId) ?? [];
+      rows.push(entry);
+      byStudent.set(entry.enrollmentId, rows);
+    }
   return {
     courseOfferingId: course.id,
+    planned: items.reduce((sum, item) => sum + item.fullScore, 0),
     tiers,
-    pendingClaims: pendingClaims.map(teacherClaimItem),
+    pendingClaims: pendingClaims.map((claim) => {
+      const currentScore = courseRewardScoreSnapshot(
+        items,
+        byStudent.get(claim.enrollmentId) ?? []
+      );
+      return {
+        ...teacherClaimItem(claim),
+        currentScore,
+        qualified:
+          !!currentScore &&
+          scoreSnapshotMeetsThreshold(
+            currentScore,
+            claim.snapshotTierRequiredScore,
+            claim.basis
+          ),
+      };
+    }),
     recentClaims: recentClaims.map(teacherClaimItem),
+    awaitingEvidence,
   };
 }
 
@@ -874,98 +1202,52 @@ export async function getStudentCourseRewardMilestoneDashboard(input: {
   if (!courseRewardMilestonesEnabled(input.ctx.env)) {
     throw new NotFound("course_reward_milestones_not_found");
   }
-  const enrollment = await db.enrollment.findUnique({
-    where: {
-      studentId_courseOfferingId: {
-        studentId: input.ctx.actorUserId, // dependency-gate-allow(student-id-symbol-review): exact self scope
-        courseOfferingId: input.courseOfferingId,
-      },
-    },
-    select: {
-      id: true,
-      removedAt: true,
-      course: {
-        select: {
-          id: true,
-          archivedAt: true,
-          scoreItems: {
-            select: {
-              id: true,
-              fullScore: true,
-              publishedAt: true,
-              entries: {
-                where: {
-                  enrollment: {
-                    studentId: input.ctx.actorUserId, // dependency-gate-allow(student-id-symbol-review): exact self score rows
-                  },
-                },
-                select: { scoreItemId: true, value: true },
-              },
-            },
+  return db.$transaction(
+    async (tx) => {
+      const enrollment = await tx.enrollment.findUnique({
+        where: {
+          studentId_courseOfferingId: {
+            studentId: input.ctx.actorUserId, // dependency-gate-allow(student-id-symbol-review): internal Enrollment FK to User.id
+            courseOfferingId: input.courseOfferingId,
           },
         },
-      },
+        select: { id: true },
+      });
+      if (!enrollment) throw new Forbidden("course_reward_tiers_forbidden");
+      const scope = await loadEnrollmentClaimScope(tx, enrollment.id);
+      if (scope.removedAt || scope.course.archivedAt)
+        throw new Forbidden("course_reward_enrollment_removed");
+      const { tiers, score, decision, pending } = await eligibilityFor(
+        tx,
+        scope
+      );
+      const claims = await tx.courseRewardClaim.findMany({
+        where: { enrollmentId: enrollment.id },
+        select: CLAIM_SELECT,
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        take: 30,
+      });
+      if (pending && !claims.some((c) => c.id === pending.id)) {
+        claims.unshift(
+          await tx.courseRewardClaim.findUniqueOrThrow({
+            where: { id: pending.id },
+            select: CLAIM_SELECT,
+          })
+        );
+      }
+      return {
+        courseOfferingId: scope.course.id,
+        enrollmentId: enrollment.id,
+        score,
+        ...decision,
+        tiers: tiers.map(({ claims: history, ...tier }) => ({
+          ...tier,
+          latestClaim: history[0] ?? null,
+        })),
+        claims: claims.map(claimView),
+        pendingClaimId: pending?.id ?? null,
+      };
     },
-  });
-  if (!enrollment) throw new Forbidden("course_reward_tiers_forbidden");
-  if (enrollment.removedAt !== null || enrollment.course.archivedAt !== null) {
-    throw new Forbidden("course_reward_enrollment_removed");
-  }
-
-  const [tiersWithClaims, claims] = await Promise.all([
-    db.courseRewardTier.findMany({
-      where: { courseOfferingId: enrollment.course.id, archivedAt: null },
-      orderBy: [{ requiredScore: "asc" }, { id: "asc" }],
-      select: {
-        id: true,
-        title: true,
-        description: true,
-        fulfillmentInstructions: true,
-        requiredScore: true,
-        version: true,
-        archivedAt: true,
-        claims: {
-          where: { enrollmentId: enrollment.id },
-          orderBy: [{ attempt: "desc" }, { createdAt: "desc" }],
-          select: CLAIM_SELECT,
-        },
-      },
-    }),
-    db.courseRewardClaim.findMany({
-      where: { enrollmentId: enrollment.id },
-      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-      take: 30,
-      select: CLAIM_SELECT,
-    }),
-  ]);
-  const score = courseRewardScoreSnapshot(
-    enrollment.course.scoreItems,
-    enrollment.course.scoreItems.flatMap((item) => item.entries)
+    { ...TX_OPTIONS, isolationLevel: "RepeatableRead" }
   );
-  const pendingClaim = claims.find((claim) => claim.status === "PENDING");
-  const available = tiersWithClaims.filter(
-    (tier) =>
-      !tier.claims.some((claim) =>
-        (["PENDING", "FULFILLED", "SUPERSEDED"] as const).includes(
-          claim.status as "PENDING" | "FULFILLED" | "SUPERSEDED"
-        )
-      )
-  );
-  const claimable =
-    score && !pendingClaim
-      ? highestEligibleCourseRewardTier(available, score)
-      : null;
-
-  return {
-    courseOfferingId: enrollment.course.id,
-    enrollmentId: enrollment.id,
-    score,
-    tiers: tiersWithClaims.map(({ claims: tierClaims, ...tier }) => ({
-      ...tier,
-      latestClaim: tierClaims[0] ? claimView(tierClaims[0]) : null,
-    })),
-    claims: claims.map(claimView),
-    claimableTierId: claimable?.id ?? null,
-    pendingClaimId: pendingClaim?.id ?? null,
-  };
 }

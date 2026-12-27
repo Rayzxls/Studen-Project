@@ -1,4 +1,4 @@
-import { scoreTotal } from "@/lib/scoring/calc";
+import { publishedTotals } from "@/lib/scoring/calc";
 
 export const COURSE_REWARD_TITLE_MAX = 120;
 export const COURSE_REWARD_DESCRIPTION_MAX = 1_000;
@@ -53,7 +53,7 @@ export function normalizeCourseRewardTierInput(input: {
 }) {
   if (
     !Number.isInteger(input.requiredScore) ||
-    input.requiredScore < 0 ||
+    input.requiredScore < 1 ||
     input.requiredScore > 100
   ) {
     throw new Error("required_score_invalid");
@@ -101,29 +101,28 @@ export function courseRewardScoreSnapshot(
   items: readonly ScoreItemInput[],
   entries: readonly ScoreEntryInput[]
 ): CourseRewardScoreSnapshot | null {
-  const percent = scoreTotal(items, entries);
-  if (percent === null) return null;
-
-  const entryByItem = new Map(
-    entries.map((row) => [row.scoreItemId, row.value])
-  );
-  let earnedScore = 0;
-  let publishedFullScore = 0;
-  for (const item of items) {
-    if (item.publishedAt === null || item.fullScore <= 0) continue;
-    earnedScore += entryByItem.get(item.id) ?? 0;
-    publishedFullScore += item.fullScore;
-  }
-
-  return { percent, earnedScore, publishedFullScore };
+  const { earned, possible } = publishedTotals(items, entries);
+  if (!possible) return null;
+  return {
+    earnedScore: earned,
+    publishedFullScore: possible,
+    percent: (earned / possible) * 100,
+  };
 }
+
+export const POINTS = "POINTS_V2";
+export const LEGACY = "PERCENT_V1";
 
 /** Integer cross multiplication avoids floating-point boundary surprises. */
 export function scoreSnapshotMeetsThreshold(
   snapshot: CourseRewardScoreSnapshot,
-  requiredScore: number
+  requiredScore: number,
+  basis: string = POINTS
 ): boolean {
+  if (snapshot.publishedFullScore <= 0) return false;
+  if (basis === POINTS) return snapshot.earnedScore >= requiredScore;
   return (
+    basis === LEGACY &&
     snapshot.earnedScore * 100 >= requiredScore * snapshot.publishedFullScore
   );
 }
@@ -139,4 +138,93 @@ export function highestEligibleCourseRewardTier<
     }
   }
   return highest;
+}
+
+type Tier = { id: string; requiredScore: number; basis: string };
+type History = {
+  tierId: string;
+  status: string;
+  basis: string;
+  snapshotTierRequiredScore: number;
+  legacyFloor?: { pointsFloor: number } | null;
+};
+
+// Shared by the dashboard and the locked write path. The caller supplies all
+// active tiers and all open/fulfilled claims, never a page of visible history.
+export function rewardEligibility({
+  tiers,
+  claims,
+  score,
+  planned,
+}: {
+  tiers: readonly Tier[];
+  claims: readonly History[];
+  score: CourseRewardScoreSnapshot | null;
+  planned: number;
+}) {
+  const open = claims.find(
+    (c) => c.status === "PENDING" || c.status === "APPROVED"
+  );
+  const pendingQualified = open
+    ? !!score &&
+      scoreSnapshotMeetsThreshold(
+        score,
+        open.snapshotTierRequiredScore,
+        open.basis
+      )
+    : null;
+  const delivered = new Set<string>();
+  let floor = 0,
+    review = false;
+  for (const claim of claims) {
+    if (claim.status !== "FULFILLED") continue;
+    delivered.add(claim.tierId);
+    const points =
+      claim.basis === POINTS
+        ? claim.snapshotTierRequiredScore
+        : claim.legacyFloor?.pointsFloor;
+    if (!points) review = true;
+    else floor = Math.max(floor, points);
+  }
+  const blocked =
+    planned > 100
+      ? ("over_budget" as const)
+      : tiers.some((t) => t.basis !== POINTS)
+        ? ("legacy_tiers" as const)
+        : review
+          ? ("legacy_review" as const)
+          : !score
+            ? ("unpublished" as const)
+            : null;
+  const candidates = tiers.filter(
+    (t) => t.basis === POINTS && !delivered.has(t.id) && t.requiredScore > floor
+  );
+  const best =
+    score && !blocked
+      ? highestEligibleCourseRewardTier(candidates, score)
+      : null;
+  const next = blocked
+    ? undefined
+    : candidates
+        .filter((t) => t.requiredScore > (score?.earnedScore ?? 0))
+        .sort((a, b) => a.requiredScore - b.requiredScore)[0];
+  const replacement =
+    open?.status === "PENDING" &&
+    best &&
+    best.id !== open.tierId &&
+    (!pendingQualified ||
+      (open.basis === POINTS &&
+        best.requiredScore > open.snapshotTierRequiredScore));
+  return {
+    blocked,
+    pendingQualified,
+    claimableTierId: open ? null : (best?.id ?? null),
+    replacementTierId: replacement ? best.id : null,
+    nextTierId: next?.id ?? null,
+    missingPoints:
+      next && score ? next.requiredScore - score.earnedScore : null,
+    excludedTierIds: tiers
+      .filter((t) => delivered.has(t.id) || t.requiredScore <= floor)
+      .map((t) => t.id),
+  };
 }

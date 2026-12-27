@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { ZodError } from "zod";
 import { requireRole } from "@/lib/auth/guards";
 import { HttpError, ValidationError } from "@/lib/errors";
+import { scheduleRewardNotices } from "@/lib/reward/schedule-notices";
 import {
   closeQuiz,
   createQuizDraft,
@@ -130,6 +131,7 @@ export async function publishQuizResultsAction(
       },
       { actorUserId: await actorUserId() }
     );
+    scheduleRewardNotices(courseId);
     revalidateQuizPaths(courseId, lessonId, quizId);
   } catch (error) {
     notice = errorNotice(error);

@@ -4,6 +4,7 @@ import { requireRole } from "@/lib/auth/guards";
 import { JoinSchema } from "@/lib/validation/course";
 import { getRequestMeta } from "@/lib/utils/request";
 import { errorResponse, ValidationError } from "@/lib/errors";
+import { scheduleRewardNotices } from "@/lib/reward/schedule-notices";
 
 /**
  * POST /api/join
@@ -27,6 +28,7 @@ export async function POST(req: Request) {
       userAgent: meta.userAgent ?? undefined,
     });
 
+    if (result.restored) scheduleRewardNotices(result.courseOfferingId);
     return NextResponse.json({ success: true, ...result });
   } catch (err) {
     const { status, body } = errorResponse(err);

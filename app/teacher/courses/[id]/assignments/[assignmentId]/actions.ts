@@ -8,6 +8,7 @@ import { gradeSubmission, returnSubmission } from "@/lib/assignment/submission";
 import { getRequestMeta } from "@/lib/utils/request";
 import { HttpError, ValidationError } from "@/lib/errors";
 import { courseWriteError } from "@/lib/course/require-active";
+import { scheduleRewardNotices } from "@/lib/reward/schedule-notices";
 
 /**
  * Server Actions — Assignment detail page (Phase 6 · P6-5b) +
@@ -121,6 +122,7 @@ export async function gradeSubmissionAction(
     throw err;
   }
 
+  if (value !== undefined) scheduleRewardNotices(courseId);
   revalidatePath(`/teacher/courses/${courseId}/assignments/${assignmentId}`);
   return { ok: true };
 }
@@ -231,6 +233,7 @@ export async function quickGradeAndAdvanceAction(
     throw err;
   }
 
+  if (value !== undefined) scheduleRewardNotices(courseId);
   const base = workspaceBase(courseId, assignmentId);
   revalidatePath(base);
   const nextSid = await nextPendingSubmissionId(assignmentId);

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { assertRewardRead } from "@/lib/reward/images";
 import { assert, requireAuth } from "@/lib/auth/guards";
 import { db } from "@/lib/db/client";
 import { isPublished } from "@/lib/publishing/visibility";
@@ -71,7 +72,12 @@ export async function GET(req: Request, { params }: RouteProps) {
       contentDisposition: disposition,
     });
     const res = NextResponse.redirect(signedUrl);
-    res.headers.set("cache-control", `private, max-age=${SIGNED_URL_TTL_SEC}`);
+    res.headers.set(
+      "cache-control",
+      file.ownerType === "COURSE_REWARD_TIER"
+        ? "private, no-store"
+        : `private, max-age=${SIGNED_URL_TTL_SEC}`
+    );
     return res;
   } catch (err) {
     const { status, body } = errorResponse(err);
@@ -80,13 +86,21 @@ export async function GET(req: Request, { params }: RouteProps) {
 }
 
 async function assertCanReadFile(
-  { id, ownerType, ownerId }: {
+  {
+    id,
+    ownerType,
+    ownerId,
+  }: {
     id: string;
     ownerType: FileOwnerTypeLiteral;
     ownerId: string;
   },
   actor: { id: string; role: "ADMIN" | "TEACHER" | "STUDENT" }
 ): Promise<void> {
+  if (ownerType === "COURSE_REWARD_TIER") {
+    await assertRewardRead(ownerId, id, actor);
+    return;
+  }
   if (ownerType === "SUBMISSION") {
     await assert.canViewSubmission(ownerId);
     return;
@@ -284,7 +298,11 @@ async function assertCanReadCourseFile(
   courseOfferingId: string,
   teacherId: string,
   actor: { id: string; role: "ADMIN" | "TEACHER" | "STUDENT" },
-  worksheet?: { assignmentId: string; publishAt: Date | null; attached: boolean }
+  worksheet?: {
+    assignmentId: string;
+    publishAt: Date | null;
+    attached: boolean;
+  }
 ): Promise<void> {
   if (actor.role === "ADMIN") return;
   if (actor.role === "TEACHER" && actor.id === teacherId) return;

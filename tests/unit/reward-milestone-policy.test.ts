@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   courseRewardScoreSnapshot,
+  rewardEligibility,
   highestEligibleCourseRewardTier,
   normalizeCourseRewardResolutionReason,
   normalizeCourseRewardTierInput,
@@ -11,7 +12,61 @@ import {
 const PUBLISHED = new Date("2026-08-17T00:00:00Z");
 
 describe("Course Reward milestone policy", () => {
-  it("normalizes tier copy and accepts only whole thresholds from 0 through 100", () => {
+  it("selects above the highest delivered threshold, not the highest request", () => {
+    const tiers = [50, 65, 80, 90].map((requiredScore) => ({
+      id: String(requiredScore),
+      requiredScore,
+      basis: "POINTS_V2",
+    }));
+    const pending = {
+      tierId: "80",
+      basis: "POINTS_V2",
+      snapshotTierRequiredScore: 80,
+      status: "PENDING",
+    };
+    const check = (earnedScore: number, claims: (typeof pending)[]) =>
+      rewardEligibility({
+        tiers,
+        claims,
+        planned: 100,
+        score: { earnedScore, publishedFullScore: 100, percent: earnedScore },
+      });
+    expect(check(70, [pending])).toMatchObject({
+      claimableTierId: null,
+      replacementTierId: "65",
+      pendingQualified: false,
+    });
+    expect(check(95, [pending])).toMatchObject({
+      replacementTierId: "90",
+      pendingQualified: true,
+    });
+    expect(check(95, [{ ...pending, status: "APPROVED" }])).toMatchObject({
+      claimableTierId: null,
+      replacementTierId: null,
+    });
+    const received = {
+      ...pending,
+      tierId: "65",
+      status: "FULFILLED",
+      snapshotTierRequiredScore: 65,
+    };
+    expect(check(70, [pending, received]).replacementTierId).toBeNull();
+    expect(check(70, [received])).toMatchObject({
+      nextTierId: "80",
+      missingPoints: 10,
+      claimableTierId: null,
+    });
+    expect(
+      check(95, [received, { ...received, tierId: "90" }]).claimableTierId
+    ).toBe("80");
+    expect(check(85, [{ ...received, basis: "PERCENT_V1" }]).blocked).toBe(
+      "legacy_review"
+    );
+    expect(
+      check(85, [{ ...pending, status: "REJECTED" }]).claimableTierId
+    ).toBe("80");
+  });
+  it("normalizes tier copy and accepts only whole thresholds from 1 through 100", () => {
     expect(
       normalizeCourseRewardTierInput({
         title: "  Gold badge  ",
@@ -25,7 +80,12 @@ describe("Course Reward milestone policy", () => {
       fulfillmentInstructions: null,
       requiredScore: 80,
     });
-    for (const requiredScore of [-1, 50.5, 101, Number.NaN]) {
+    for (const requiredScore of [1, 100])
+      expect(
+        normalizeCourseRewardTierInput({ title: "tier", requiredScore })
+          .requiredScore
+      ).toBe(requiredScore);
+    for (const requiredScore of [-1, 0, 50.5, 101, Number.NaN]) {
       expect(() =>
         normalizeCourseRewardTierInput({ title: "Tier", requiredScore })
       ).toThrow("required_score_invalid");
@@ -61,13 +121,16 @@ describe("Course Reward milestone policy", () => {
     ).toBeNull();
   });
 
-  it("selects only the highest eligible tier at an exact boundary", () => {
+  it("uses earned points for new requests, but exact percentages for old ones", () => {
     const snapshot = {
       percent: 80,
       earnedScore: 8,
       publishedFullScore: 10,
     };
-    expect(scoreSnapshotMeetsThreshold(snapshot, 80)).toBe(true);
+    expect(scoreSnapshotMeetsThreshold(snapshot, 80)).toBe(false);
+    expect(scoreSnapshotMeetsThreshold(snapshot, 80, "PERCENT_V1")).toBe(true);
+    expect(scoreSnapshotMeetsThreshold(snapshot, 81, "PERCENT_V1")).toBe(false);
+    expect(scoreSnapshotMeetsThreshold(snapshot, 8)).toBe(true);
     expect(scoreSnapshotMeetsThreshold(snapshot, 81)).toBe(false);
     expect(
       highestEligibleCourseRewardTier(
@@ -76,7 +139,7 @@ describe("Course Reward milestone policy", () => {
           { id: "80", requiredScore: 80 },
           { id: "90", requiredScore: 90 },
         ],
-        snapshot
+        { ...snapshot, earnedScore: 80, publishedFullScore: 100 }
       )
     ).toEqual({ id: "80", requiredScore: 80 });
   });

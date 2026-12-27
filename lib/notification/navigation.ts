@@ -55,6 +55,8 @@ export function resolveNotificationDestinationLabel(
   if (args.role === "ADMIN") return "เปิดแดชบอร์ด";
 
   switch (args.kind) {
+    case "COURSE_REWARD":
+      return args.role === "TEACHER" ? "ดูคำขอรับรางวัล" : "ดูรางวัลของฉัน";
     case "GRADE_PUBLISHED":
     case "GRADE_CHANGED":
     case "GRADE_WITHDRAWN":
@@ -129,6 +131,11 @@ export function resolveNotificationHref(
   if (!courseOfferingId) return DASHBOARD;
 
   if (role === "ADMIN") return DASHBOARD;
+
+  if (kind === "COURSE_REWARD") {
+    const rolePath = role === "TEACHER" ? "teacher" : "student";
+    return `/${rolePath}/courses/${courseOfferingId}/rewards`;
+  }
 
   if (role === "TEACHER") {
     switch (kind) {

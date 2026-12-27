@@ -1,5 +1,6 @@
 "use server";
 
+import { scheduleRewardNotices } from "@/lib/reward/schedule-notices";
 import { revalidatePath } from "next/cache";
 
 import { requireRole } from "@/lib/auth/guards";
@@ -30,8 +31,13 @@ function actionError(error: unknown): CourseRewardActionState {
       course_reward_tier_archived: "รางวัลนี้ถูกเก็บถาวรแล้ว",
       course_reward_tier_not_found: "ไม่พบรางวัลนี้",
       course_reward_threshold_exists: "มีรางวัลที่ใช้เกณฑ์คะแนนนี้อยู่แล้ว",
+      course_reward_legacy_tiers: "กรุณายืนยันเกณฑ์ใหม่เป็นคะแนนสะสม",
+      course_reward_score_changed:
+        "สิทธิ์เปลี่ยนแล้ว กรุณาโหลดหน้าใหม่เพื่อตรวจคะแนนล่าสุด",
       course_reward_tier_changed:
-        "ข้อมูลรางวัลถูกแก้ไขจากอีกหน้าต่าง กรุณาลองใหม่",
+        "ข้อมูลรางวัลหรือคำขอเปลี่ยนแล้ว กรุณาโหลดข้อมูลล่าสุดก่อนยืนยันอีกครั้ง",
+      course_archived: "วิชานี้ถูกเก็บถาวรแล้ว",
+      course_reward_claim_changed: "สถานะเปลี่ยนแล้ว กรุณาโหลดหน้าใหม่",
       course_reward_claim_not_found: "ไม่พบคำขอรับรางวัลนี้",
       course_reward_claim_already_resolved: "คำขอนี้ถูกดำเนินการแล้ว",
       course_reward_enrollment_removed: "นักเรียนออกจากรายวิชาแล้ว",
@@ -45,6 +51,9 @@ function actionError(error: unknown): CourseRewardActionState {
 function tierInput(formData: FormData) {
   return {
     title: String(formData.get("title") ?? ""),
+    imageId: formData.has("imageId")
+      ? String(formData.get("imageId") ?? "").trim() || null
+      : undefined,
     description: String(formData.get("description") ?? ""),
     fulfillmentInstructions: String(
       formData.get("fulfillmentInstructions") ?? ""
@@ -54,6 +63,7 @@ function tierInput(formData: FormData) {
 }
 
 function revalidateRewardPages(courseId: string) {
+  scheduleRewardNotices(courseId);
   revalidatePath(`/teacher/courses/${courseId}/rewards`);
   revalidatePath(`/student/courses/${courseId}/rewards`);
 }
@@ -67,6 +77,7 @@ export async function createCourseRewardTierAction(
   if (!courseId) return { error: "ข้อมูลรายวิชาไม่ครบ" };
   try {
     await createCourseRewardTier({
+      draftId: String(formData.get("draftId") ?? ""),
       courseOfferingId: courseId,
       ...tierInput(formData),
       ctx: { actorUserId: session.user.id },
@@ -88,6 +99,9 @@ export async function updateCourseRewardTierAction(
   if (!courseId || !tierId) return { error: "ข้อมูลรางวัลไม่ครบ" };
   try {
     await updateCourseRewardTier({
+      expectedCourseId: courseId,
+      confirmPointConversion: formData.get("confirmPointConversion") === "yes",
+      expectedVersion: Number(formData.get("version")),
       tierId,
       ...tierInput(formData),
       ctx: { actorUserId: session.user.id },
@@ -109,6 +123,9 @@ export async function archiveCourseRewardTierAction(
   if (!courseId || !tierId) return { error: "ข้อมูลรางวัลไม่ครบ" };
   try {
     await archiveCourseRewardTier({
+      expectedVersion: Number(formData.get("version")),
+      expectedCourseId: courseId,
+      expectedOpen: Number(formData.get("affected")),
       tierId,
       ctx: { actorUserId: session.user.id },
     });
@@ -128,17 +145,36 @@ export async function resolveCourseRewardClaimAction(
   const claimId = String(formData.get("claimId") ?? "");
   const outcome = String(formData.get("outcome") ?? "");
   if (!courseId || !claimId) return { error: "ข้อมูลคำขอไม่ครบ" };
-  if (outcome !== "FULFILLED" && outcome !== "REJECTED") {
+  const version = formData.get("rowVersion");
+  if (
+    !version ||
+    !/^\d+$/.test(String(version)) ||
+    formData.get("confirm") !== "yes"
+  )
+    return { error: "กรุณาตรวจข้อมูลและยืนยันอีกครั้ง" };
+  if (
+    outcome !== "FULFILLED" &&
+    outcome !== "REJECTED" &&
+    outcome !== "APPROVED" &&
+    outcome !== "WITHDRAW" &&
+    outcome !== "EXCEPTION"
+  ) {
     return { error: "สถานะคำขอไม่ถูกต้อง" };
   }
   try {
     await resolveCourseRewardClaim({
       claimId,
       outcome,
+      expectedVersion: Number(version),
+      expectedCourseId: courseId,
+      commandId: String(formData.get("commandId") ?? ""),
+      internalNote: String(formData.get("internalNote") ?? ""),
       reason: String(formData.get("reason") ?? ""),
       ctx: { actorUserId: session.user.id },
     });
   } catch (error) {
+    if (error instanceof ValidationError)
+      return { error: "กรุณาตรวจเหตุผล (5–500 ตัวอักษร) และบันทึกภายใน" };
     return actionError(error);
   }
   revalidateRewardPages(courseId);

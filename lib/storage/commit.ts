@@ -35,6 +35,7 @@ import { permanentKey, sanitiseDisplayFilename } from "./keys";
 import { verifyCommitToken } from "./jwt";
 import { getR2Bucket, getR2Client } from "./r2-client";
 import { verifyMagicBytes } from "./verify";
+import { prepareRewardImage } from "./reward-image";
 
 export interface CommitContext {
   /** Authenticated User.id of the uploader — must match the token's `uid`. */
@@ -78,13 +79,20 @@ export async function commitUpload(
   const bucket = getR2Bucket();
 
   // 2. Fetch the staging bytes.
-  const stagingBytes = await fetchObjectBytes(bucket, payload.stg);
+  const stagingBytes = await fetchObjectBytes(
+    bucket,
+    payload.stg,
+    payload.oTy === "COURSE_REWARD_TIER" ? payload.dSz : Infinity
+  );
 
   // 3. Magic-byte verification.
-  const verifyResult = await verifyMagicBytes({
-    bytes: stagingBytes,
-    declaredMime: payload.dMt,
-  });
+  const verifyResult =
+    payload.oTy === "COURSE_REWARD_TIER"
+      ? await prepareRewardImage(stagingBytes, payload.dMt, payload.dSz)
+      : await verifyMagicBytes({
+          bytes: stagingBytes,
+          declaredMime: payload.dMt,
+        });
   if (!verifyResult.ok) {
     await tryDeleteStaging(bucket, payload.stg);
     await audit({
@@ -105,11 +113,14 @@ export async function commitUpload(
   }
 
   // 4. Image re-encode + EXIF strip (no-op for PDF / office docs / WEBP).
-  const processed = await processImageForStorage({
-    bytes: stagingBytes,
-    verifiedMime: verifyResult.mime,
-    verifiedExt: verifyResult.ext,
-  });
+  const processed =
+    "image" in verifyResult
+      ? verifyResult.image
+      : await processImageForStorage({
+          bytes: stagingBytes,
+          verifiedMime: verifyResult.mime,
+          verifiedExt: verifyResult.ext,
+        });
 
   // 5. Upload to permanent key.
   const finalUuid = randomUUID();
@@ -188,7 +199,11 @@ export async function commitUpload(
  * re-encode both want bytes). 20 MB cap on input keeps this within
  * Vercel function memory limits (ADR-0021 § Positive).
  */
-async function fetchObjectBytes(bucket: string, key: string): Promise<Buffer> {
+async function fetchObjectBytes(
+  bucket: string,
+  key: string,
+  limit: number
+): Promise<Buffer> {
   const r2 = getR2Client();
   const resp = await r2.send(
     new GetObjectCommand({ Bucket: bucket, Key: key })
@@ -199,10 +214,12 @@ async function fetchObjectBytes(bucket: string, key: string): Promise<Buffer> {
   const chunks: Buffer[] = [];
   // Body is a Node stream (Readable) in the Node SDK runtime.
   const stream = resp.Body as NodeJS.ReadableStream;
+  let size = 0;
   for await (const chunk of stream) {
-    chunks.push(
-      typeof chunk === "string" ? Buffer.from(chunk) : Buffer.from(chunk)
-    );
+    size += Buffer.byteLength(chunk);
+    // Let the existing rejection path audit and remove an oversized staging object.
+    if (size > limit) return Buffer.alloc(0);
+    chunks.push(Buffer.from(chunk));
   }
   return Buffer.concat(chunks);
 }

@@ -1,4 +1,6 @@
+import { createHash } from "node:crypto";
 import { db } from "@/lib/db/client";
+import { courseRewardMilestonesEnabled } from "@/lib/reward/feature-flags";
 import { gradesEnabled } from "@/lib/scoring/grade-service";
 import { audit } from "@/lib/audit/log";
 import { Conflict, Forbidden, NotFound, ValidationError } from "@/lib/errors";
@@ -17,6 +19,7 @@ export async function archiveCourseOffering(params: {
   actorUserId: string;
   reason: string;
   acknowledgedVersion?: string;
+  acknowledgedRewardVersion?: string;
   ipAddress?: string;
   userAgent?: string;
 }): Promise<void> {
@@ -34,7 +37,8 @@ export async function archiveCourseOffering(params: {
 
   await db.$transaction(async (tx) => {
     const checkGrades = gradesEnabled();
-    if (checkGrades)
+    const checkRewards = courseRewardMilestonesEnabled();
+    if (checkGrades || checkRewards)
       await tx.$queryRaw`SELECT id FROM "CourseOffering" WHERE id=${params.courseOfferingId} FOR UPDATE`;
     const course = await tx.courseOffering.findUnique({
       where: { id: params.courseOfferingId },
@@ -64,11 +68,34 @@ export async function archiveCourseOffering(params: {
         })
       : null;
     const needsAck = checkGrades && latest?.state !== "PUBLISHED";
+    // Reward writers take the same course lock. Confirm the exact set, not
+    // only a count: a replacement or a withdrawal can leave totals unchanged.
+    const open = checkRewards
+      ? await tx.courseRewardClaim.findMany({
+          where: {
+            tier: { courseOfferingId: course.id },
+            status: { in: ["PENDING", "APPROVED"] },
+          },
+          select: { id: true, status: true, rowVersion: true },
+          orderBy: { id: "asc" },
+        })
+      : [];
+    const warnings: Record<string, string> = {};
+    if (needsAck) warnings.gradeVersion = String(latest?.version ?? 0);
+    if (open.length) {
+      const pending = open.filter((claim) => claim.status === "PENDING").length;
+      warnings.rewardPending = String(pending);
+      warnings.rewardApproved = String(open.length - pending);
+      warnings.rewardVersion = createHash("sha256")
+        .update(JSON.stringify([course.id, open]))
+        .digest("hex");
+    }
     if (
-      needsAck &&
-      params.acknowledgedVersion !== String(latest?.version ?? 0)
+      (needsAck && params.acknowledgedVersion !== warnings.gradeVersion) ||
+      (open.length &&
+        params.acknowledgedRewardVersion !== warnings.rewardVersion)
     ) {
-      throw new ValidationError({ gradeVersion: String(latest?.version ?? 0) });
+      throw new ValidationError(warnings);
     }
     const now = new Date();
     await tx.courseOffering.update({
@@ -98,6 +125,7 @@ export async function archiveCourseOffering(params: {
           classCode: course.classCode,
         },
         after: {
+          ...(open.length ? { acknowledgedOpenRewards: open.length } : {}),
           ...(checkGrades
             ? {
                 gradeVersion: latest?.version ?? 0,

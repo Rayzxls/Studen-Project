@@ -69,6 +69,11 @@ const ACTION_LABEL_TH: Record<AuditEvent, string> = {
   COURSE_REWARD_TIER_UPDATED: "แก้ไขเกณฑ์รางวัลวิชา",
   COURSE_REWARD_TIER_ARCHIVED: "เก็บเกณฑ์รางวัลวิชา",
   COURSE_REWARD_CLAIM_REQUESTED: "นักเรียนขอรับรางวัลวิชา",
+  COURSE_REWARD_CLAIM_APPROVED: "อนุมัติคำขอรับรางวัลวิชา",
+  COURSE_REWARD_CLAIM_WITHDRAWN: "ถอนอนุมัติคำขอรับรางวัลวิชา",
+  COURSE_REWARD_CLAIM_CANCELLED: "ยกเลิกคำขอรับรางวัลวิชา",
+  COURSE_REWARD_CLAIM_REPLACED: "เปลี่ยนคำขอรับรางวัลวิชา",
+  COURSE_REWARD_CLAIM_EXCEPTION: "ส่งมอบรางวัลกรณีพิเศษ",
   COURSE_REWARD_CLAIM_FULFILLED: "ส่งมอบรางวัลวิชาแล้ว",
   COURSE_REWARD_CLAIM_REJECTED: "ปฏิเสธคำขอรางวัลวิชา",
   // Attendance
