@@ -62,6 +62,9 @@ enum ThemeMode {
 }
 
 model User {
+  rewardEvents CourseRewardEvent[]
+  rewardNotices CourseRewardNotice[]
+  reviewedRewardFloors CourseRewardLegacyFloor[]
   gradeRevisions GradeRevision[]
   gradeNotices GradeNoticeOutbox[]
   id                   String        @id @default(cuid())
@@ -613,6 +616,9 @@ model RewardLedgerEntry {
 // ═══════════════════════════════════════════════════════════
 
 enum CourseRewardClaimStatus {
+  APPROVED
+  CANCELLED
+  REPLACED
   PENDING
   FULFILLED
   REJECTED
@@ -620,6 +626,9 @@ enum CourseRewardClaimStatus {
 }
 
 model CourseRewardTier {
+  basis String
+  imageId String?
+  image FileAttachment? @relation("RewardImage", fields: [imageId], references: [id], onDelete: Restrict)
   id               String         @id @default(cuid())
   courseOfferingId String
   course           CourseOffering @relation(fields: [courseOfferingId], references: [id], onDelete: Cascade)
@@ -636,12 +645,15 @@ model CourseRewardTier {
   revisions CourseRewardTierRevision[]
   claims    CourseRewardClaim[]
 
-  @@unique([courseOfferingId, requiredScore])
+  // Partial unique index reward_active_threshold applies only to active tiers by unit.
   @@index([courseOfferingId, archivedAt, requiredScore])
 }
 
 /// Append-only snapshot written whenever the owning Teacher changes a tier.
 model CourseRewardTierRevision {
+  basis String
+  imageId String?
+  image FileAttachment? @relation("RewardRevisionImage", fields: [imageId], references: [id], onDelete: Restrict)
   id     String           @id @default(cuid())
   tierId String
   tier   CourseRewardTier @relation(fields: [tierId], references: [id], onDelete: Cascade)
@@ -664,6 +676,18 @@ model CourseRewardTierRevision {
 /// A claim never trusts browser eligibility. The service recalculates the
 /// canonical published Score Total and freezes both score and tier snapshots.
 model CourseRewardClaim {
+  eligibilityWatch CourseRewardWatch?
+  rowVersion Int @default(0)
+  replacesClaimId String? @unique
+  replaces CourseRewardClaim? @relation("Replacement",fields:[replacesClaimId], references:[id], onDelete:Restrict, onUpdate:NoAction)
+  replacement CourseRewardClaim? @relation("Replacement")
+  events CourseRewardEvent[]
+  notices CourseRewardNotice[]
+  basis String
+  legacyFloor CourseRewardLegacyFloor?
+  snapshotImageId String?
+  snapshotImage FileAttachment? @relation("RewardClaimImage", fields: [snapshotImageId], references: [id], onDelete: Restrict)
+  @@index([snapshotImageId])
   id           String                  @id @default(cuid())
   tierId       String
   tier         CourseRewardTier        @relation(fields: [tierId], references: [id], onDelete: Cascade)
@@ -700,6 +724,60 @@ model CourseRewardClaim {
   @@index([tierId, status, createdAt(sort: Desc)])
   @@index([resolvedByUserId, resolvedAt])
   @@index([supersededByClaimId])
+}
+
+model CourseRewardEvent {
+  commandId String @id
+  action String
+  requestKey String
+  claimId String
+  claim CourseRewardClaim @relation(fields:[claimId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  rowVersion Int
+  actorId String
+  actor User @relation(fields:[actorId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  fromStatus String?
+  toStatus String
+  earned Int
+  possible Int
+  eligible Boolean
+  reason String?
+  internalNote String?
+  createdAt DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  @@unique([claimId,rowVersion])
+}
+
+model CourseRewardWatch {
+  claimId String @id
+  claim CourseRewardClaim @relation(fields:[claimId],references:[id],onDelete:Cascade,onUpdate:NoAction)
+  qualified Boolean
+  alternativeId String?
+  generation Int @default(0)
+}
+
+model CourseRewardNotice {
+  pushAttempts Int @default(0)
+  claimId String
+  claim CourseRewardClaim @relation(fields:[claimId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  eventKey String
+  recipientId String
+  recipient User @relation(fields:[recipientId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  kind String
+  notificationId String? @unique
+  notification Notification? @relation(fields:[notificationId],references:[id],onDelete:SetNull,onUpdate:NoAction)
+  pushState String @default("WAITING")
+  nextAttemptAt DateTime @default(now()) @db.Timestamptz(6)
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  @@id([claimId,eventKey,recipientId])
+}
+
+model CourseRewardLegacyFloor {
+  claimId    String @id
+  claim      CourseRewardClaim @relation(fields: [claimId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  pointsFloor Int
+  reviewerId String
+  reviewer   User @relation(fields: [reviewerId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  reason     String
+  reviewedAt DateTime @default(now()) @db.Timestamptz(6)
 }
 
 // ═══════════════════════════════════════════════════════════
@@ -1364,6 +1442,7 @@ enum FileOwnerType {
   SUBMISSION // student-submitted file — attached to parent Submission (P7-0a); SubmissionVersion.fileAttachmentIds is the per-version pointer array
   COMMENT // file embedded in a comment (Phase 7 — reserved)
   PROFILE_IMAGE // user's own cropped avatar — ownerId = User.id (Phase 13)
+  COURSE_REWARD_TIER // ownerId = CourseRewardTier.id
 }
 
 // Polymorphic file attachment table — ownerType + ownerId rather than a per-owner FK.
@@ -1373,6 +1452,9 @@ enum FileOwnerType {
 // permanent/<ownerType>/<ownerId>/<uuid>.<verifiedExt> (ADR-0021 § 4) — never
 // derived from user filename; user filename is display-only in originalFilename.
 model FileAttachment {
+  rewardTiers CourseRewardTier[] @relation("RewardImage")
+  rewardRevisions CourseRewardTierRevision[] @relation("RewardRevisionImage")
+  rewardClaims CourseRewardClaim[] @relation("RewardClaimImage")
   id String @id @default(cuid())
 
   r2Key            String @unique
@@ -1465,6 +1547,7 @@ model RateLimitBucket {
 // ═══════════════════════════════════════════════════════════
 
 enum NotificationKind {
+  COURSE_REWARD
   GRADE_PUBLISHED
   GRADE_CHANGED
   GRADE_WITHDRAWN
@@ -1491,6 +1574,7 @@ enum NotificationKind {
 }
 
 enum NotifEntityType {
+  COURSE_REWARD_CLAIM
   GRADE_REVISION
   SCORE_ITEM
   ASSIGNMENT
@@ -1577,6 +1661,7 @@ model GradeNoticeOutbox {
 }
 
 model Notification {
+  rewardNotice CourseRewardNotice?
   id String @id @default(cuid())
 
   recipientId String

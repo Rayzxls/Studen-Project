@@ -22,6 +22,19 @@
 
 import type { NotificationKind } from "@prisma/client";
 import { formatThaiDateShort } from "@/lib/attendance/format";
+import type { CourseRewardPayload } from "./types";
+
+const REWARD_MESSAGES: Record<CourseRewardPayload["rewardEvent"], string> = {
+  REQUEST: "มีคำขอรับรางวัลใหม่",
+  REPLACE: "นักเรียนเปลี่ยนคำขอรับรางวัล",
+  CANCEL: "นักเรียนยกเลิกคำขอรับรางวัล",
+  REVIEW: "มีคำขอรับรางวัลที่ต้องทบทวน",
+  ELIGIBILITY: "สิทธิ์รับรางวัลของคุณเปลี่ยนไป",
+  APPROVE: "ครูอนุมัติคำขอรับรางวัลแล้ว",
+  WITHDRAW: "ครูถอนการอนุมัติรางวัลแล้ว",
+  REJECT: "ครูปฏิเสธคำขอรับรางวัล",
+  DELIVER: "ครูยืนยันการส่งมอบรางวัลแล้ว",
+};
 
 export interface NotificationPreview {
   /** lucide-react icon name, e.g. "BarChart3". */
@@ -76,6 +89,17 @@ export function buildNotificationPreview(args: {
   const courseName = readString(payload, "courseName");
 
   switch (kind) {
+    case "COURSE_REWARD": {
+      const event = readString(payload, "rewardEvent");
+      if (!event || !Object.hasOwn(REWARD_MESSAGES, event)) {
+        return GENERIC_FALLBACK;
+      }
+      return {
+        iconKey: "Gift",
+        bold: REWARD_MESSAGES[event as CourseRewardPayload["rewardEvent"]],
+        meta: buildMeta(courseName),
+      };
+    }
     case "GRADE_PUBLISHED":
     case "GRADE_CHANGED":
     case "GRADE_WITHDRAWN":

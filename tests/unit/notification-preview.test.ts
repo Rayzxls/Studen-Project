@@ -9,6 +9,36 @@
 import { describe, expect, it } from "vitest";
 import { buildNotificationPreview } from "@/lib/notification/preview";
 
+describe("Course reward previews", () => {
+  it("distinguishes each event without echoing scores, reasons or names", () => {
+    for (const [rewardEvent, bold] of [
+      ["REQUEST", "มีคำขอรับรางวัลใหม่"],
+      ["REPLACE", "นักเรียนเปลี่ยนคำขอรับรางวัล"],
+      ["CANCEL", "นักเรียนยกเลิกคำขอรับรางวัล"],
+      ["REVIEW", "มีคำขอรับรางวัลที่ต้องทบทวน"],
+      ["ELIGIBILITY", "สิทธิ์รับรางวัลของคุณเปลี่ยนไป"],
+      ["APPROVE", "ครูอนุมัติคำขอรับรางวัลแล้ว"],
+      ["WITHDRAW", "ครูถอนการอนุมัติรางวัลแล้ว"],
+      ["REJECT", "ครูปฏิเสธคำขอรับรางวัล"],
+      ["DELIVER", "ครูยืนยันการส่งมอบรางวัลแล้ว"],
+    ]) {
+      const preview = buildNotificationPreview({
+        kind: "COURSE_REWARD",
+        payload: {
+          courseId: "c1",
+          courseName: "คณิตศาสตร์",
+          rewardEvent,
+          score: 73,
+          studentName: "ชื่อผู้ยื่น",
+          reason: "เหตุผลส่วนตัว",
+          internalNote: "บันทึกครู",
+        },
+      });
+      expect(preview).toEqual({ iconKey: "Gift", bold, meta: "คณิตศาสตร์" });
+    }
+  });
+});
+
 describe("Quiz notification previews", () => {
   it("shows the reopened quiz and new deadline", () => {
     const preview = buildNotificationPreview({

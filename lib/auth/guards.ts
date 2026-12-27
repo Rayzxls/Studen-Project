@@ -5,6 +5,7 @@ import { db } from "@/lib/db/client";
 import { Forbidden, NotFound, Unauthorized } from "@/lib/errors";
 import { can, type Session } from "@/lib/auth/permissions";
 import { isSessionRevoked } from "@/lib/auth/session-version";
+import { assertRewardUpload } from "@/lib/reward/images";
 
 /**
  * Server-side auth guards — wrap NextAuth `auth()` with throw semantics
@@ -522,6 +523,10 @@ export const assert = {
     ownerId: string
   ): Promise<Session> {
     const session = await requireAuth();
+    if (ownerType === "COURSE_REWARD_TIER") {
+      await assertRewardUpload(ownerId, session.user);
+      return session;
+    }
     if (ownerType === "ASSIGNMENT") {
       const assignment = await db.assignment.findUnique({
         where: {

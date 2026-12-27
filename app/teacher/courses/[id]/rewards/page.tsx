@@ -5,7 +5,10 @@ import { TeacherCourseMilestones } from "@/components/reward/teacher-course-mile
 import { requireRole } from "@/lib/auth/guards";
 import { getCourseOfferingForTeacher } from "@/lib/course/queries";
 import { getTeacherCourseRewardMilestoneDashboard } from "@/lib/reward/course-milestones";
-import { courseRewardMilestonesEnabled } from "@/lib/reward/feature-flags";
+import {
+  courseRewardMilestonesEnabled,
+  courseRewardMilestoneMutationsEnabled,
+} from "@/lib/reward/feature-flags";
 import { teacherCourseTabs } from "../_tabs";
 
 export const dynamic = "force-dynamic";
@@ -41,7 +44,10 @@ export default async function TeacherCourseRewardsPage({
       backHref="/teacher/courses"
       tabs={teacherCourseTabs(id)}
     >
-      <TeacherCourseMilestones dashboard={dashboard} />
+      <TeacherCourseMilestones
+        dashboard={dashboard}
+        readOnly={!courseRewardMilestoneMutationsEnabled()}
+      />
     </CourseShell>
   );
 }

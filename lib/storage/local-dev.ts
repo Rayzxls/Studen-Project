@@ -21,6 +21,7 @@ import {
 import type { CommitContext, CommitResult } from "./commit";
 import type { PresignContext, PresignResult } from "./presign";
 import { verifyMagicBytes } from "./verify";
+import { prepareRewardImage } from "./reward-image";
 
 const LOCAL_STORAGE_DIR = ".local-storage";
 const DEFAULT_COMMIT_TOKEN_TTL_MS = 600_000;
@@ -119,10 +120,13 @@ export async function commitLocalUpload(
   }
 
   const stagingBytes = await readLocalObject(payload.stg);
-  const verifyResult = await verifyMagicBytes({
-    bytes: stagingBytes,
-    declaredMime: payload.dMt,
-  });
+  const verifyResult =
+    payload.oTy === "COURSE_REWARD_TIER"
+      ? await prepareRewardImage(stagingBytes, payload.dMt, payload.dSz)
+      : await verifyMagicBytes({
+          bytes: stagingBytes,
+          declaredMime: payload.dMt,
+        });
   if (!verifyResult.ok) {
     await deleteLocalObject(payload.stg);
     await audit({
@@ -142,11 +146,14 @@ export async function commitLocalUpload(
     throw new ValidationError({ commitToken: verifyResult.reason });
   }
 
-  const processed = await processImageForStorage({
-    bytes: stagingBytes,
-    verifiedMime: verifyResult.mime,
-    verifiedExt: verifyResult.ext,
-  });
+  const processed =
+    "image" in verifyResult
+      ? verifyResult.image
+      : await processImageForStorage({
+          bytes: stagingBytes,
+          verifiedMime: verifyResult.mime,
+          verifiedExt: verifyResult.ext,
+        });
 
   const finalUuid = randomUUID();
   const finalKey = permanentKey({

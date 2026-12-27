@@ -10,6 +10,8 @@ import {
 } from "./publication";
 import { REASON_MIN, REASON_MAX } from "./constants";
 import { legacyStatus, ownReview } from "./legacy";
+import { courseRewardMilestoneMutationsEnabled } from "@/lib/reward/feature-flags";
+import { syncRewardEligibility } from "@/lib/reward/notice-eligibility";
 
 type Tx = Prisma.TransactionClient;
 export const gradesEnabled = () =>
@@ -477,8 +479,11 @@ export async function syncGrades(
   reason: string,
   event: "JOIN" | "RECALCULATE" = "RECALCULATE"
 ) {
-  if (!gradesEnabled()) return;
+  const rewards = courseRewardMilestoneMutationsEnabled();
+  if (!gradesEnabled() && !rewards) return;
   await lock(tx, id);
+  if (rewards) await syncRewardEligibility(tx, id);
+  if (!gradesEnabled()) return;
   const old = await gradeState(tx, id);
   if (!old.published) return;
   // Recalculating without verified thresholds would attach a frozen grade

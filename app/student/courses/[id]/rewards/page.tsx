@@ -5,7 +5,10 @@ import { StudentCourseMilestones } from "@/components/reward/student-course-mile
 import { assert } from "@/lib/auth/guards";
 import { getCourseOfferingForStudent } from "@/lib/course/queries";
 import { getStudentCourseRewardMilestoneDashboard } from "@/lib/reward/course-milestones";
-import { courseRewardMilestonesEnabled } from "@/lib/reward/feature-flags";
+import {
+  courseRewardMilestonesEnabled,
+  courseRewardMilestoneMutationsEnabled,
+} from "@/lib/reward/feature-flags";
 import { studentCourseTabs } from "../_tabs";
 
 export const dynamic = "force-dynamic";
@@ -42,7 +45,10 @@ export default async function StudentCourseRewardsPage({
       backHref="/dashboard"
       tabs={studentCourseTabs(id)}
     >
-      <StudentCourseMilestones dashboard={dashboard} />
+      <StudentCourseMilestones
+        dashboard={dashboard}
+        readOnly={!courseRewardMilestoneMutationsEnabled()}
+      />
     </CourseShell>
   );
 }

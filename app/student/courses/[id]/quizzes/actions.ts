@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import { ZodError } from "zod";
 import { assert } from "@/lib/auth/guards";
 import { HttpError } from "@/lib/errors";
+import { scheduleRewardNotices } from "@/lib/reward/schedule-notices";
 import {
   saveQuizAttemptAnswer,
   startOrResumeQuizAttempt,
@@ -134,6 +135,7 @@ export async function submitQuizAttemptAction(
       },
       { studentUserId: guard.session.user.id }
     );
+    if (result.scoreVisible) scheduleRewardNotices(courseId);
     store.set(quizLeaseCookieName(attemptId), "", {
       httpOnly: true,
       sameSite: "strict",

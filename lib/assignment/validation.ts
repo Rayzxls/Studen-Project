@@ -10,6 +10,7 @@
  */
 
 import { z } from "zod";
+import { validRewardImage } from "@/lib/reward/image-policy";
 import { PublishAtSchema } from "@/lib/publishing/validation";
 import {
   ALLOWED_MIME_TYPES,
@@ -241,6 +242,7 @@ export type ReturnSubmissionInput = z.infer<typeof ReturnSubmissionSchema>;
 // ─────────────────────────────────────────────────────────────
 
 export const FileOwnerTypeSchema = z.enum([
+  "COURSE_REWARD_TIER",
   "ASSIGNMENT",
   "MATERIAL",
   "ANNOUNCEMENT",
@@ -256,11 +258,18 @@ const AllowedMimeSchema = z.enum(
   ALLOWED_MIME_TYPES as readonly [string, ...string[]]
 );
 
-export const PresignUploadSchema = z.object({
-  ownerType: FileOwnerTypeSchema,
-  ownerId: z.string().min(1),
-  declaredMime: AllowedMimeSchema,
-  declaredSize: z.number().int().min(1).max(FILE_MAX_BYTES),
-  originalFilename: z.string().trim().min(1).max(255),
-});
+export const PresignUploadSchema = z
+  .object({
+    ownerType: FileOwnerTypeSchema,
+    ownerId: z.string().min(1),
+    declaredMime: AllowedMimeSchema,
+    declaredSize: z.number().int().min(1).max(FILE_MAX_BYTES),
+    originalFilename: z.string().trim().min(1).max(255),
+  })
+  .refine(
+    (file) =>
+      file.ownerType !== "COURSE_REWARD_TIER" ||
+      validRewardImage(file.declaredMime, file.declaredSize),
+    { message: "reward_image_invalid", path: ["declaredMime"] }
+  );
 export type PresignUploadInput = z.infer<typeof PresignUploadSchema>;

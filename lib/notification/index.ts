@@ -14,6 +14,7 @@ export {
 
 export type {
   NotificationPayload,
+  CourseRewardPayload,
   ScoreItemPublishedPayload,
   AssignmentPostedPayload,
   MaterialPostedPayload,

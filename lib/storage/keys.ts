@@ -64,6 +64,7 @@ export function isVerifiedExt(ext: string): ext is VerifiedExt {
 // ─────────────────────────────────────────────────────────────
 
 export const FILE_OWNER_TYPES = [
+  "COURSE_REWARD_TIER",
   "ASSIGNMENT",
   "MATERIAL",
   "ANNOUNCEMENT",

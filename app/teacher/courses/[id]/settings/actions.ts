@@ -311,6 +311,9 @@ export async function archiveCourseAction(
   try {
     await archiveCourseOffering({
       acknowledgedVersion: String(formData.get("acknowledgedVersion") ?? ""),
+      acknowledgedRewardVersion: String(
+        formData.get("acknowledgedRewardVersion") ?? ""
+      ),
       courseOfferingId: courseId,
       actorUserId: session.user.id,
       reason,

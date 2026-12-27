@@ -8,6 +8,7 @@ import type {
   Role,
 } from "@prisma/client";
 import { db } from "@/lib/db/client";
+import { assertRewardRead } from "@/lib/reward/images";
 import { Conflict, Forbidden, NotFound, ValidationError } from "@/lib/errors";
 import { moderationCenterEnabled } from "./feature-flags";
 import {
@@ -695,11 +696,15 @@ async function resolveTarget(
       };
     }
 
-    const courseOfferingId = await courseIdForFileOwner(
-      client,
-      row.ownerType,
-      row.ownerId
-    );
+    const courseOfferingId =
+      row.ownerType === "COURSE_REWARD_TIER"
+        ? await assertRewardRead(
+            row.ownerId,
+            targetId,
+            { id: actor.userId, role: actor.role },
+            client
+          )
+        : await courseIdForFileOwner(client, row.ownerType, row.ownerId);
     if (!courseOfferingId) throw new NotFound("moderation_target_not_found");
     await assertCourseAccess(client, actor, courseOfferingId);
     return {

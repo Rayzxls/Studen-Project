@@ -61,6 +61,21 @@ export interface ChatMessagePayload extends BasePayload {
 
 // ─── Targeted kinds (1 recipient) ────────────────────────────
 
+export type CourseRewardPayload = {
+  courseId: string;
+  courseName: string;
+  rewardEvent:
+    | "REQUEST"
+    | "REPLACE"
+    | "CANCEL"
+    | "REVIEW"
+    | "ELIGIBILITY"
+    | "APPROVE"
+    | "WITHDRAW"
+    | "REJECT"
+    | "DELIVER";
+};
+
 export interface ScoreEntryEditedPayload extends BasePayload {
   itemName: string;
 }
@@ -118,6 +133,7 @@ export interface QuizExceptionGrantedPayload extends BasePayload {
 // ─── Discriminated union ─────────────────────────────────────
 
 export type NotificationPayload =
+  | { kind: "COURSE_REWARD"; data: CourseRewardPayload }
   | { kind: "SCORE_ITEM_PUBLISHED"; data: ScoreItemPublishedPayload }
   | {
       kind: "GRADE_PUBLISHED" | "GRADE_CHANGED" | "GRADE_WITHDRAWN";

@@ -10,6 +10,7 @@ import {
 } from "@/lib/scoring/score-item";
 import { getRequestMeta } from "@/lib/utils/request";
 import { HttpError, ValidationError } from "@/lib/errors";
+import { scheduleRewardNotices } from "@/lib/reward/schedule-notices";
 
 /**
  * Server Actions — ScoreItem create / publish / delete (Phase 5 · P5-4a + P5-4c)
@@ -114,6 +115,7 @@ export async function updateScoreItemAction(
     }
     throw error;
   }
+  scheduleRewardNotices(courseId);
   revalidatePath(`/teacher/courses/${courseId}`, "layout");
   revalidatePath(`/student/courses/${courseId}`, "layout");
   return { ok: true };
@@ -149,6 +151,7 @@ export async function publishScoreItemAction(
     throw err;
   }
 
+  scheduleRewardNotices(courseId);
   revalidatePath(`/teacher/courses/${courseId}/scores`);
   revalidatePath(`/teacher/courses/${courseId}/scores/${scoreItemId}`);
   return { ok: true };
@@ -187,6 +190,7 @@ export async function deleteScoreItemAction(
     throw err;
   }
 
+  scheduleRewardNotices(courseId);
   revalidatePath(`/teacher/courses/${courseId}/scores`);
   return { ok: true };
 }

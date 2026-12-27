@@ -1,334 +1,289 @@
-import type { CourseRewardClaimStatus } from "@prisma/client";
 import {
   CheckCircle2,
-  Clock3,
-  Gift,
-  Lock,
-  ShieldCheck,
-  Sparkles,
+  LockKeyhole,
+  Medal,
+  Target,
   Trophy,
-  XCircle,
+  Sparkles,
+  Clock3,
 } from "lucide-react";
-
-import { ClaimCourseRewardButton } from "@/components/reward/course-milestone-actions";
-import type {
-  StudentCourseRewardMilestoneDashboard,
-  StudentCourseRewardTierItem,
-} from "@/lib/reward/course-milestones";
-import { formatRewardDateTime } from "@/lib/reward/presentation";
+import {
+  ClaimDecisions,
+  ClaimCourseRewardButton,
+} from "./course-milestone-actions";
+import { RewardImage } from "./reward-image";
+import {
+  ClaimStatus,
+  EmptyRewards,
+  RewardHistory,
+  rewardValue,
+} from "./reward-presentation";
+import type { StudentCourseRewardMilestoneDashboard as Dashboard } from "@/lib/reward/course-milestones";
 
 export function StudentCourseMilestones({
-  dashboard,
+  dashboard: d,
+  readOnly = false,
 }: {
-  dashboard: StudentCourseRewardMilestoneDashboard;
+  dashboard: Dashboard;
+  readOnly?: boolean;
 }) {
-  const scorePercent = dashboard.score?.percent ?? 0;
-  const claimableTier = dashboard.tiers.find(
-    (tier) => tier.id === dashboard.claimableTierId
-  );
-  const pendingClaim = dashboard.claims.find(
-    (claim) => claim.id === dashboard.pendingClaimId
-  );
-  const nextTier = dashboard.tiers.find(
-    (tier) =>
-      !tier.latestClaim &&
-      tier.requiredScore > scorePercent &&
-      tier.id !== dashboard.claimableTierId
-  );
-
+  const points = d.score?.earnedScore ?? 0;
+  const find = (id: string | null) => d.tiers.find((t) => t.id === id);
+  const pending = d.claims.find((c) => c.id === d.pendingClaimId);
+  const next = find(d.nextTierId);
+  const tier = find(d.claimableTierId);
+  const alternative = find(d.replacementTierId);
+  const reason =
+    d.blocked &&
+    {
+      unpublished: "ยังไม่มีรายการคะแนนที่เผยแพร่",
+      legacy_tiers: "รอครูตั้งเกณฑ์คะแนนสะสมแทนเกณฑ์ร้อยละเดิม",
+      legacy_review: "รอครูตรวจประวัติรางวัลเดิมของคุณก่อนยื่นคำขอใหม่",
+      over_budget: "รอครูตรวจคะแนนเต็มของวิชาที่เกิน 100 คะแนน",
+    }[d.blocked];
   return (
-    <div className="mx-auto max-w-5xl space-y-5">
-      <section className="card-featured overflow-hidden">
-        <div className="grid gap-6 p-6 md:grid-cols-[minmax(0,1fr)_18rem] md:items-center md:p-8">
-          <div>
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-700">
-              <Trophy className="h-3.5 w-3.5" aria-hidden="true" />
-              เส้นทางรางวัลของฉัน
-            </span>
-            <h2 className="mt-4 text-2xl font-semibold tracking-tight text-black sm:text-3xl">
-              คะแนนที่ประกาศแล้ว พาเราเข้าใกล้รางวัลทุกขั้น
-            </h2>
-            <p className="mt-2 max-w-2xl text-sm leading-6 text-black/60">
-              เมื่อคะแนนถึงเกณฑ์ ระบบจะเปิดรางวัลสูงสุดที่รับได้ให้กดขอ
-              จากนั้นครูจะยืนยันเมื่อส่งมอบรางวัลแล้ว
-            </p>
+    <div className="rw-space">
+      <section className="rw-student">
+        <div className="rw-score">
+          <div className="rw-line">
+            <Trophy size={24} aria-hidden />
+            <h2>รางวัลของฉัน</h2>
           </div>
-          <div className="rounded-3xl bg-blue-50 p-5 text-blue-700">
-            <p className="text-xs font-medium">คะแนนรวมที่ประกาศแล้ว</p>
-            {dashboard.score ? (
-              <>
-                <p className="mt-1 text-4xl font-semibold tabular-nums tracking-tight">
-                  {formatScore(dashboard.score.percent)}
-                </p>
-                <p className="mt-1 text-xs">
-                  {dashboard.score.earnedScore}/
-                  {dashboard.score.publishedFullScore} คะแนน
-                </p>
-                <div
-                  className="mt-4 h-2 overflow-hidden rounded-full bg-black/10"
-                  role="progressbar"
-                  aria-label="คะแนนรวมของวิชา"
-                  aria-valuemin={0}
-                  aria-valuemax={100}
-                  aria-valuenow={Math.round(dashboard.score.percent)}
-                >
-                  <div
-                    className="h-full rounded-full bg-blue-500 transition-[width] duration-300 motion-reduce:transition-none"
-                    style={{ width: `${clamp(dashboard.score.percent)}%` }}
-                  />
-                </div>
-              </>
-            ) : (
-              <p className="mt-3 text-sm font-medium">ยังไม่มีคะแนนที่ประกาศ</p>
-            )}
-          </div>
-        </div>
-        <div className="flex items-start gap-2 border-t border-black/[0.06] bg-blue-50 px-6 py-3 text-xs leading-relaxed text-blue-700 md:px-8">
-          <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-          คะแนนและประวัติรับรางวัลหน้านี้เห็นได้เฉพาะเราและครูเจ้าของวิชา
-          เพื่อนร่วมห้องมองไม่เห็น
-        </div>
-      </section>
-
-      {(claimableTier || pendingClaim || nextTier) && (
-        <section
-          className="card p-5 sm:p-6"
-          aria-labelledby="reward-next-step-title"
-        >
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex min-w-0 items-start gap-3">
-              <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-blue-50 text-blue-700">
-                {pendingClaim ? (
-                  <Clock3 className="h-5 w-5" aria-hidden="true" />
-                ) : claimableTier ? (
-                  <Sparkles className="h-5 w-5" aria-hidden="true" />
-                ) : (
-                  <Trophy className="h-5 w-5" aria-hidden="true" />
-                )}
-              </span>
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-wide text-blue-700">
-                  ขั้นต่อไป
-                </p>
-                <h3
-                  id="reward-next-step-title"
-                  className="mt-1 font-semibold text-black"
-                >
-                  {pendingClaim
-                    ? `รอครูส่งมอบ “${pendingClaim.snapshotTierTitle}”`
-                    : claimableTier
-                      ? `รับได้แล้ว: ${claimableTier.title}`
-                      : nextTier
-                        ? `อีก ${formatGap(nextTier.requiredScore - scorePercent)} ถึง “${nextTier.title}”`
-                        : "ไปต่ออีกนิด"}
-                </h3>
-                <p className="mt-1 text-sm text-black/55">
-                  {pendingClaim
-                    ? "ส่งคำขอแล้ว ครูจะอัปเดตสถานะในหน้านี้เมื่อดำเนินการ"
-                    : claimableTier
-                      ? `คะแนนถึงเกณฑ์ ${claimableTier.requiredScore}% แล้ว ระบบจะส่งเฉพาะรางวัลสูงสุดที่รับได้`
-                      : "คะแนนจะอัปเดตอัตโนมัติเมื่อครูประกาศรายการใหม่"}
-                </p>
+          {d.score ? (
+            <>
+              <p className="rw-number">
+                <strong>{points}</strong> คะแนนสะสม
+              </p>
+              <p>
+                จากคะแนนเต็มที่ประกาศแล้ว {d.score.publishedFullScore} คะแนน
+              </p>
+            </>
+          ) : (
+            <p>ยังไม่มีคะแนนที่ประกาศ</p>
+          )}
+          {next && d.missingPoints != null ? (
+            <div className="rw-target">
+              <div className="rw-line">
+                <Target size={18} aria-hidden />
+                <strong>
+                  อีก {d.missingPoints} คะแนน ถึง {next.title}
+                </strong>
               </div>
-            </div>
-            {claimableTier && !pendingClaim && (
-              <div className="shrink-0">
-                <ClaimCourseRewardButton
-                  courseId={dashboard.courseOfferingId}
-                  enrollmentId={dashboard.enrollmentId}
-                />
-              </div>
-            )}
-          </div>
-        </section>
-      )}
-
-      <section className="card p-5 sm:p-6" aria-labelledby="reward-path-title">
-        <header className="flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-wide text-blue-700">
-              Milestones
-            </p>
-            <h3
-              id="reward-path-title"
-              className="mt-1 text-lg font-semibold text-black"
-            >
-              รางวัลทั้งหมดในวิชานี้
-            </h3>
-          </div>
-          <p className="text-xs text-black/45">เรียงจากเกณฑ์น้อยไปมาก</p>
-        </header>
-
-        {dashboard.tiers.length === 0 ? (
-          <div className="mt-5 rounded-2xl border border-dashed border-black/[0.12] p-8 text-center">
-            <Gift
-              className="mx-auto h-8 w-8 text-black/20"
-              aria-hidden="true"
-            />
-            <p className="mt-3 text-sm font-semibold text-black">
-              ครูยังไม่ได้ตั้งรางวัล
-            </p>
-            <p className="mt-1 text-xs text-black/50">
-              เมื่อครูเพิ่มเกณฑ์รางวัล เส้นทางจะปรากฏที่นี่โดยอัตโนมัติ
-            </p>
-          </div>
-        ) : (
-          <ol className="mt-5 grid gap-3 sm:grid-cols-2">
-            {dashboard.tiers.map((tier) => (
-              <TierCard
-                key={tier.id}
-                tier={tier}
-                scorePercent={scorePercent}
-                claimable={tier.id === dashboard.claimableTierId}
+              <progress
+                aria-label={"ความคืบหน้าถึง " + next.title}
+                max={next.requiredScore}
+                value={points}
               />
-            ))}
-          </ol>
-        )}
-      </section>
-
-      {dashboard.claims.length > 0 && (
-        <section
-          className="card p-5 sm:p-6"
-          aria-labelledby="claim-history-title"
-        >
-          <h3
-            id="claim-history-title"
-            className="text-base font-semibold text-black"
-          >
-            ประวัติคำขอของฉัน
-          </h3>
-          <ul className="mt-3 divide-y divide-black/[0.06]">
-            {dashboard.claims.map((claim) => (
-              <li
-                key={claim.id}
-                className="flex flex-wrap items-center justify-between gap-3 py-3"
-              >
-                <div>
-                  <p className="text-sm font-medium text-black">
-                    {claim.snapshotTierTitle}
-                  </p>
-                  <p className="mt-0.5 text-xs text-black/45">
-                    คะแนนตอนขอ {formatScore(claim.snapshotScorePercent)}
-                    {claim.requestedAt
-                      ? ` · ${formatRewardDateTime(claim.requestedAt)} น.`
-                      : ""}
-                    {claim.resolutionReason
-                      ? ` · ${claim.resolutionReason}`
-                      : ""}
+            </div>
+          ) : (
+            d.score && (
+              <p className="rw-target">
+                ใช้คะแนนที่ได้จริง การรับรางวัลไม่หักคะแนน
+              </p>
+            )
+          )}
+        </div>
+        <div className="rw-now">
+          {readOnly && (
+            <span className="rw-badge rw-neutral">ดูได้อย่างเดียว</span>
+          )}
+          {pending ? (
+            <>
+              <div className="rw-line">
+                <RewardImage
+                  title={pending.snapshotTierTitle}
+                  imageId={pending.snapshotImageId}
+                />
+                <div className="rw-grow">
+                  <ClaimStatus status={pending.status} />
+                  <h3>{pending.snapshotTierTitle}</h3>
+                </div>
+              </div>
+              <p className="rw-muted">
+                เกณฑ์ตอนยื่น{" "}
+                {rewardValue(pending.snapshotTierRequiredScore, pending.basis)}
+              </p>
+              {!d.pendingQualified && (
+                <p className="rw-note rw-warm">
+                  คะแนนยังไม่ถึงเกณฑ์ คำขอเดิมยังอยู่
+                  {pending.status === "APPROVED"
+                    ? " รอครูทบทวนก่อนรับรางวัล"
+                    : ""}
+                </p>
+              )}
+              {pending.status === "APPROVED" ? (
+                <p>
+                  วิธีรับ:{" "}
+                  {pending.snapshotTierFulfillmentInstructions ||
+                    "ติดต่อครูประจำวิชา"}
+                </p>
+              ) : alternative ? (
+                <p>
+                  ตอนนี้ขอ{" "}
+                  <strong>
+                    {alternative.title} ({alternative.requiredScore} คะแนน)
+                  </strong>{" "}
+                  ได้ หากไม่เปลี่ยน ครูจะตรวจคำขอเดิม
+                </p>
+              ) : (
+                <p>รอครูตรวจคำขอได้โดยไม่ต้องยื่นใหม่</p>
+              )}
+              {!readOnly && pending.status === "PENDING" && (
+                <ClaimDecisions
+                  key={pending.id + ":" + pending.rowVersion}
+                  claim={pending}
+                  courseId={d.courseOfferingId}
+                  qualified={!!d.pendingQualified}
+                  alternative={alternative}
+                />
+              )}
+            </>
+          ) : tier ? (
+            <>
+              <div className="rw-line">
+                <RewardImage title={tier.title} imageId={tier.imageId} large />
+                <div className="rw-grow">
+                  <span className="rw-badge rw-good">
+                    <Sparkles size={16} aria-hidden />
+                    ถึงเกณฑ์แล้ว
+                  </span>
+                  <h3>{tier.title}</h3>
+                  <p className="rw-muted">
+                    ระดับสูงสุดที่ถึง · {tier.requiredScore} คะแนน
                   </p>
                 </div>
-                <ClaimStatus status={claim.status} />
-              </li>
-            ))}
-          </ul>
+              </div>
+              <p>
+                วิธีรับ: {tier.fulfillmentInstructions || "ติดต่อครูประจำวิชา"}
+              </p>
+              {!readOnly && (
+                <ClaimCourseRewardButton
+                  key={tier.id + ":" + tier.version}
+                  courseId={d.courseOfferingId}
+                  enrollmentId={d.enrollmentId}
+                  tierId={tier.id}
+                  version={tier.version}
+                />
+              )}
+            </>
+          ) : next ? (
+            <>
+              <div className="rw-line">
+                <RewardImage title={next.title} imageId={next.imageId} large />
+                <div className="rw-grow">
+                  <p className="rw-key">เป้าหมายถัดไป</p>
+                  <h3>{next.title}</h3>
+                </div>
+              </div>
+              <p>
+                สะสมให้ถึง {next.requiredScore} คะแนน
+                แล้วส่งคำขอให้ครูตรวจได้ที่นี่
+              </p>
+            </>
+          ) : (
+            !reason && (
+              <>
+                <h3>
+                  {d.tiers.length
+                    ? "ยังไม่มีระดับใหม่ให้ขอ"
+                    : "รอครูเพิ่มรางวัล"}
+                </h3>
+                <p>เมื่อถึงเกณฑ์ คุณขอได้เฉพาะระดับสูงสุดที่มีสิทธิ์</p>
+              </>
+            )
+          )}
+          {reason && (
+            <p className="rw-note rw-warm" role="status">
+              {reason}
+            </p>
+          )}
+        </div>
+      </section>
+      <div className="rw-grid">
+        <section className="rw-panel" aria-labelledby="rw-road">
+          <h3 id="rw-road">
+            <Medal aria-hidden />
+            เส้นทางรางวัล
+          </h3>
+          {!d.tiers.length ? (
+            <EmptyRewards
+              title="ยังไม่มีรางวัลในวิชานี้"
+              hint="รางวัลแต่ละระดับจะแสดงที่นี่เมื่อครูเพิ่มเกณฑ์"
+            />
+          ) : (
+            <ol className="rw-road">
+              {d.tiers.map((t) => {
+                const received = t.latestClaim?.status === "FULFILLED";
+                const excluded = d.excludedTierIds.includes(t.id);
+                const active = pending?.tierId === t.id;
+                const [label, tone, Icon] = received
+                  ? (["ได้รับแล้ว", "good", CheckCircle2] as const)
+                  : active
+                    ? ([
+                        pending.status === "APPROVED" ? "รอมอบ" : "รอตรวจ",
+                        "warm",
+                        Clock3,
+                      ] as const)
+                    : t.basis === "PERCENT_V1"
+                      ? (["รอเกณฑ์ใหม่", "neutral", Clock3] as const)
+                      : excluded
+                        ? ([
+                            "ได้รับระดับสูงกว่าแล้ว",
+                            "neutral",
+                            CheckCircle2,
+                          ] as const)
+                        : tier?.id === t.id && !readOnly
+                          ? (["ขอได้ตอนนี้", "good", Sparkles] as const)
+                          : alternative?.id === t.id && !readOnly
+                            ? (["เปลี่ยนมาขอได้", "blue", Sparkles] as const)
+                            : reason
+                              ? (["พักรับคำขอ", "neutral", Clock3] as const)
+                              : points >= t.requiredScore
+                                ? ([
+                                    "ถึงเกณฑ์แล้ว",
+                                    "blue",
+                                    CheckCircle2,
+                                  ] as const)
+                                : ([
+                                    "อีก " +
+                                      (t.requiredScore - points) +
+                                      " คะแนน",
+                                    "neutral",
+                                    LockKeyhole,
+                                  ] as const);
+                return (
+                  <li
+                    key={t.id}
+                    className={
+                      "rw-line" + (tier?.id === t.id ? " rw-current" : "")
+                    }
+                  >
+                    <RewardImage title={t.title} imageId={t.imageId} />
+                    <div className="rw-grow">
+                      <strong className="rw-key">
+                        {rewardValue(t.requiredScore, t.basis)}
+                      </strong>
+                      <h4>{t.title}</h4>
+                      {t.description && (
+                        <p className="rw-muted">{t.description}</p>
+                      )}
+                      <p className="rw-muted">
+                        วิธีรับ:{" "}
+                        {t.fulfillmentInstructions || "ติดต่อครูประจำวิชา"}
+                      </p>
+                    </div>
+                    <span className={"rw-badge rw-" + tone}>
+                      <Icon size={16} aria-hidden />
+                      {label}
+                    </span>
+                  </li>
+                );
+              })}
+            </ol>
+          )}
         </section>
-      )}
+        <RewardHistory claims={d.claims} />
+      </div>
     </div>
   );
-}
-
-function TierCard({
-  tier,
-  scorePercent,
-  claimable,
-}: {
-  tier: StudentCourseRewardTierItem;
-  scorePercent: number;
-  claimable: boolean;
-}) {
-  const reached = scorePercent >= tier.requiredScore;
-  const status = tier.latestClaim?.status;
-  const Icon =
-    status === "FULFILLED"
-      ? CheckCircle2
-      : status === "PENDING"
-        ? Clock3
-        : status === "REJECTED"
-          ? XCircle
-          : reached
-            ? Trophy
-            : Lock;
-
-  return (
-    <li
-      className={
-        "rounded-2xl border p-4 transition-colors " +
-        (claimable
-          ? "border-blue-500 bg-blue-50"
-          : reached
-            ? "border-black/[0.08]"
-            : "border-black/[0.06] opacity-75")
-      }
-    >
-      <div className="flex items-start gap-3">
-        <span
-          className={
-            "grid h-11 w-11 shrink-0 place-items-center rounded-2xl " +
-            (reached
-              ? "bg-blue-50 text-blue-700"
-              : "bg-black/[0.04] text-black/35")
-          }
-        >
-          <Icon className="h-5 w-5" aria-hidden="true" />
-        </span>
-        <div className="min-w-0 flex-1">
-          <div className="flex items-start justify-between gap-2">
-            <h4 className="font-semibold text-black">{tier.title}</h4>
-            <span className="shrink-0 rounded-full bg-black/[0.04] px-2.5 py-1 text-xs font-semibold tabular-nums text-black/60">
-              {tier.requiredScore}%
-            </span>
-          </div>
-          <p className="mt-1 text-sm leading-5 text-black/55">
-            {tier.description ?? "ไม่มีรายละเอียดเพิ่มเติม"}
-          </p>
-          <div className="mt-3 flex items-center justify-between gap-3 text-xs">
-            <span className="text-black/45">
-              {reached
-                ? "ถึงเกณฑ์แล้ว"
-                : `เหลือ ${formatGap(tier.requiredScore - scorePercent)}`}
-            </span>
-            {claimable ? (
-              <span className="font-semibold text-blue-700">รับได้ตอนนี้</span>
-            ) : status ? (
-              <ClaimStatus status={status} />
-            ) : null}
-          </div>
-        </div>
-      </div>
-    </li>
-  );
-}
-
-function ClaimStatus({ status }: { status: CourseRewardClaimStatus }) {
-  const styles = {
-    PENDING: "bg-orange-50 text-orange-700",
-    FULFILLED: "bg-green-50 text-green-700",
-    REJECTED: "bg-red-50 text-red-700",
-    SUPERSEDED: "bg-black/[0.04] text-black/50",
-  } as const;
-  const labels = {
-    PENDING: "รอครูดำเนินการ",
-    FULFILLED: "รับแล้ว",
-    REJECTED: "ถูกปฏิเสธ",
-    SUPERSEDED: "ข้ามไปรางวัลที่สูงกว่า",
-  } as const;
-  return (
-    <span
-      className={`rounded-full px-2.5 py-1 text-xs font-medium ${styles[status]}`}
-    >
-      {labels[status]}
-    </span>
-  );
-}
-
-function clamp(value: number) {
-  return Math.min(100, Math.max(0, value));
-}
-
-function formatScore(value: number) {
-  return `${Number.isInteger(value) ? value : value.toFixed(2)}%`;
-}
-
-function formatGap(value: number) {
-  return `${Number.isInteger(value) ? value : value.toFixed(2)}%`;
 }

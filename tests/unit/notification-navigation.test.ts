@@ -15,6 +15,33 @@ import {
 
 const COURSE_ID = "course-abc";
 
+describe("Course reward notifications", () => {
+  const notification = {
+    kind: "COURSE_REWARD" as const,
+    courseOfferingId: COURSE_ID,
+    sourceEntityId: "claim-1",
+    payload: { courseId: "other-course", url: "/admin" },
+  };
+
+  it("opens the appropriate reward view using only the stored course and session role", () => {
+    for (const role of ["TEACHER", "STUDENT"] as const) {
+      const args = { ...notification, role };
+      expect(resolveNotificationHref(args)).toBe(
+        `/${role.toLowerCase()}/courses/${COURSE_ID}/rewards`
+      );
+      expect(resolveNotificationDestinationLabel(args)).toBe(
+        role === "TEACHER" ? "ดูคำขอรับรางวัล" : "ดูรางวัลของฉัน"
+      );
+      expect(resolveNotificationHref({ ...args, courseOfferingId: null })).toBe(
+        "/dashboard"
+      );
+    }
+    expect(resolveNotificationHref({ ...notification, role: "ADMIN" })).toBe(
+      "/dashboard"
+    );
+  });
+});
+
 describe("Quiz notification routes", () => {
   it("opens the Student quiz for reopen and exception notifications", () => {
     for (const kind of ["QUIZ_REOPENED", "QUIZ_EXCEPTION_GRANTED"] as const) {

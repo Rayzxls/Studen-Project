@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { useActionState } from "react";
 import { useFormStatus } from "react-dom";
+import Link from "next/link";
 import { Archive, X } from "lucide-react";
 import {
   archiveCourseAction,
@@ -150,6 +151,10 @@ export function ArchiveCourseDialog({
           <ArchiveGradeWarning
             version={state.fieldErrors?.gradeVersion ?? gradeVersion}
           />
+          <ArchiveRewardWarning
+            courseId={courseId}
+            errors={state.fieldErrors}
+          />
           <div className="mt-6 flex justify-end gap-2">
             <button
               type="button"
@@ -162,6 +167,42 @@ export function ArchiveCourseDialog({
           </div>
         </form>
       </dialog>
+    </div>
+  );
+}
+
+export function ArchiveRewardWarning({
+  courseId,
+  errors,
+}: {
+  courseId: string;
+  errors?: ArchiveCourseState["fieldErrors"];
+}) {
+  if (!errors?.rewardVersion) return null;
+  return (
+    <div className="mt-3 rounded-xl bg-orange-50 p-3 text-sm text-orange-700">
+      <p role="alert">
+        <strong className="block">ยังมีคำขอรับรางวัลค้างอยู่</strong>
+        รอตรวจ {errors.rewardPending} รายการ · รอส่งมอบ {errors.rewardApproved}{" "}
+        รายการ
+      </p>
+      <Link
+        href={`/teacher/courses/${courseId}/rewards`}
+        className="inline-block py-2 font-medium underline"
+      >
+        ไปจัดการคำขอรับรางวัล
+      </Link>
+      <label className="flex items-start gap-3">
+        <input
+          key={errors.rewardVersion}
+          type="checkbox"
+          className="mt-1"
+          required
+          name="acknowledgedRewardVersion"
+          value={errors.rewardVersion}
+        />
+        รับทราบว่าเมื่อปิดวิชาแล้ว คำขอจะคงสถานะเดิมและดำเนินการต่อไม่ได้
+      </label>
     </div>
   );
 }

@@ -6,6 +6,7 @@ import { bulkUpsertScoreEntries } from "@/lib/scoring/score-entry";
 import { getRequestMeta } from "@/lib/utils/request";
 import { HttpError, ValidationError } from "@/lib/errors";
 import { courseWriteError } from "@/lib/course/require-active";
+import { scheduleRewardNotices } from "@/lib/reward/schedule-notices";
 
 /**
  * Server Action — submit the per-ScoreItem grid (Phase 5 · P5-4b).
@@ -86,6 +87,7 @@ export async function submitScoreGridAction(
       ipAddress: meta.ipAddress ?? undefined,
       userAgent: meta.userAgent ?? undefined,
     });
+    if (result.audited) scheduleRewardNotices(courseId);
     revalidatePath(`/teacher/courses/${courseId}/scores`);
     revalidatePath(`/teacher/courses/${courseId}/scores/${scoreItemId}`);
     return { ok: true, upserted: result.upserted, audited: result.audited };
