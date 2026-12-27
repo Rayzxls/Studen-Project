@@ -140,12 +140,7 @@ export default async function StudentCourseOverviewPage({ params }: PageProps) {
   ]);
 
   // ── Attendance KPI ────────────────────────────────────────────
-  const attendedCount =
-    (stats?.counts.PRESENT ?? 0) + (stats?.counts.LATE ?? 0);
-  const attendanceRate =
-    stats && stats.marked > 0
-      ? Math.round((attendedCount / stats.marked) * 100)
-      : null;
+  const attendanceRate = stats?.roundedRate ?? null;
 
   // ── Score-total preview (published items, own values) — ADR-0024 ──
   const calcItems = scoreResult.items.map((it) => ({

@@ -6,6 +6,12 @@ import { readTeacherReport } from "@/lib/scoring/queries";
 import { gradeReport, displayPercent } from "@/lib/report/grades";
 import { PrintButton } from "@/components/scoring/print-button";
 import { audit } from "@/lib/audit/log";
+import { snapshot } from "@/lib/dashboard/export-model";
+
+// Only the issuance time is expected to change between opening and printing.
+function printVersion(report: ReturnType<typeof gradeReport>) {
+  return snapshot({ ...report, issued: undefined });
+}
 
 export const dynamic = "force-dynamic";
 export default async function Report({
@@ -25,6 +31,15 @@ export default async function Report({
     throw e;
   });
   const r = gradeReport(board);
+  const viewer = session.user.id;
+  const version = printVersion(r);
+  async function checkPrintAction() {
+    "use server";
+    const current = await requireRole(["TEACHER"]).catch(() => null);
+    if (!gradesEnabled() || current?.user.id !== viewer) return false;
+    const live = await readTeacherReport(id, viewer).catch(() => null);
+    return live !== null && printVersion(gradeReport(live)) === version;
+  }
   await audit({
     actorId: session.user.id,
     actorRole: "TEACHER",
@@ -52,7 +67,7 @@ export default async function Report({
             ? "← กลับวิชาที่เก็บถาวร"
             : "← กลับหน้าคะแนน"}
         </Link>
-        <PrintButton />
+        <PrintButton checkAction={checkPrintAction} />
       </div>
       <div className="border-b-2 border-blue-700 pb-4">
         <div className="flex flex-wrap justify-between gap-2 text-base font-semibold text-blue-700">
@@ -76,6 +91,13 @@ export default async function Report({
       <h2 className="font-semibold">
         สรุป{r.published ? "เกรดที่ประกาศ" : "เกรดจำลอง"} · ผู้เรียนปัจจุบัน{" "}
         {r.rows.length} คน
+        {r.published && r.official.excluded > 0 && (
+          <>
+            {" "}
+            · มีผลประกาศ {r.official.graded} คน · ไม่นับในกราฟ{" "}
+            {r.official.excluded} คน
+          </>
+        )}
       </h2>
       <div className="grid grid-cols-4 gap-2 sm:grid-cols-8 print:grid-cols-8">
         {r.distribution.map((d) => (

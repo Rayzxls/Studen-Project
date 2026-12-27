@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 
 const baseItems = [
-  { href: "/admin/dashboard", label: "ภาพรวม", icon: LayoutDashboard },
+  { href: "/admin/dashboard", label: "แดชบอร์ด", icon: LayoutDashboard },
   { href: "/admin/users", label: "ผู้ใช้งานทั้งหมด", icon: ContactRound },
   { href: "/admin/teachers", label: "ครู", icon: Users },
   { href: "/admin/students", label: "นักเรียน", icon: GraduationCap },

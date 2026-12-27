@@ -1,4 +1,5 @@
 import { cellVersion } from "./score-write";
+import { activeScoreItem } from "@/lib/publishing/visibility";
 import { ownReview } from "./legacy";
 /**
  * Scoring read-side queries — Phase 5.
@@ -96,10 +97,7 @@ export async function getScoreboardForTeacher(
   const items = await client.scoreItem.findMany({
     where: {
       courseOfferingId,
-      OR: [
-        { assignment: null },
-        { assignment: { cancelledAt: null, deletedAt: null } },
-      ],
+      ...activeScoreItem,
     },
     select: {
       id: true,
@@ -247,10 +245,7 @@ export async function getScoreItemGridForTeacher(
   const item = await db.scoreItem.findUnique({
     where: {
       id: scoreItemId,
-      OR: [
-        { assignment: null },
-        { assignment: { cancelledAt: null, deletedAt: null } },
-      ],
+      ...activeScoreItem,
     },
     select: {
       id: true,
@@ -388,16 +383,7 @@ export async function listStudentLearningResults(
           gradeRulesJson: true,
           teacher: { select: { firstName: true, lastName: true } },
           scoreItems: {
-            ...(gradesEnabled()
-              ? {
-                  where: {
-                    OR: [
-                      { assignment: null },
-                      { assignment: { cancelledAt: null, deletedAt: null } },
-                    ],
-                  },
-                }
-              : {}),
+            where: activeScoreItem,
             select: {
               id: true,
               fullScore: true,
@@ -413,6 +399,7 @@ export async function listStudentLearningResults(
   const scoreEntries = await db.scoreEntry.findMany({
     where: {
       enrollmentId: { in: enrollments.map((enrollment) => enrollment.id) },
+      scoreItem: { ...activeScoreItem, publishedAt: { not: null } },
     },
     select: {
       enrollmentId: true,
@@ -572,10 +559,7 @@ export async function getOwnScoresForStudent(
   const allItems = await db.scoreItem.findMany({
     where: {
       courseOfferingId,
-      OR: [
-        { assignment: null },
-        { assignment: { cancelledAt: null, deletedAt: null } },
-      ],
+      ...activeScoreItem,
     },
     select: {
       id: true,

@@ -590,6 +590,12 @@ html[data-theme="cream"] {
   .input::placeholder {
     color: var(--color-ink-faint);
   }
+  /* Audit date/time buttons and search hints are needed to choose the
+     report range. Respect the active theme without changing other forms. */
+  .audit-filters {
+    --color-ink-faint: var(--color-ink-soft);
+    --color-ink-mute: var(--color-ink-soft);
+  }
   .input:hover {
     box-shadow: inset 0 0 0 1px var(--color-ink-faint);
   }

@@ -1,188 +1,194 @@
 import Link from "next/link";
+import { CalendarDays, ChartColumn, LayoutDashboard } from "lucide-react";
+import { requireRole } from "@/lib/auth/guards";
+import { getAdminStats } from "@/lib/dashboard/admin-metrics";
+import { getSchoolMetrics } from "@/lib/dashboard/admin-school";
 import {
-  Users,
-  GraduationCap,
-  BookOpen,
-  ScrollText,
-  MailPlus,
-  Activity,
-  AlertTriangle,
-  UsersRound,
-} from "lucide-react";
-import { getAdminStats } from "@/lib/dashboard/queries";
-import { ActionRow, MetricTile } from "@/components/dashboard/primitives";
+  getSchoolDetails,
+  getAuditSummary,
+} from "@/lib/dashboard/admin-details";
+import {
+  readInsights,
+  insightsHref,
+  selectedPeriod,
+  trendBins,
+  type Params,
+} from "@/lib/dashboard/admin-insights";
+import { bangkokRange } from "@/lib/dashboard/dates";
+import {
+  OverviewCards,
+  Shortcuts,
+  AuditPanel,
+} from "@/components/admin/dashboard/overview";
+import { CreationTrend } from "@/components/admin/dashboard/creation-trend";
+import { ReportFilters } from "@/components/admin/dashboard/report-filters";
+import { Records } from "@/components/admin/dashboard/records";
+import { StatusBars } from "@/components/admin/dashboard/status-bars";
+import { ExportButtons } from "@/components/dashboard/export-buttons";
+import { schoolSnapshot } from "@/lib/dashboard/export-school";
+import "./dashboard.css";
 
-// Auth-gated DB-fetching page — skip static prerender.
 export const dynamic = "force-dynamic";
 
-export default async function AdminDashboardPage() {
-  const stats = await getAdminStats();
+const thaiDay = new Intl.DateTimeFormat("th-TH", {
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+  timeZone: "Asia/Bangkok",
+});
 
-  // Operational alerts — short, actionable, never a feed (CONTEXT decision:
-  // no activity timeline on the admin dashboard; the browsing surface is
-  // /admin/activity, the security trail is /admin/audit).
-  const alerts: { key: string; text: string; href: string; label: string }[] =
-    [];
-  if (stats.criticalAuditsLast7d > 0) {
-    alerts.push({
-      key: "critical-audits",
-      text: `มีเหตุการณ์ระดับ Critical ${stats.criticalAuditsLast7d} รายการใน 7 วันล่าสุด`,
-      href: "/admin/audit?tier=CRITICAL",
-      label: "เปิด Audit Log",
-    });
-  }
-  if (stats.teacherCount === 0) {
-    alerts.push({
-      key: "no-teachers",
-      text: "ยังไม่มีบัญชีครูในระบบ",
-      href: "/admin/teachers/invites",
-      label: "เชิญครูเข้าระบบ",
-    });
-  }
-
+export default async function AdminDashboardPage({
+  searchParams,
+}: {
+  searchParams: Promise<Params>;
+}) {
+  await requireRole(["ADMIN"]);
+  const params = await searchParams;
+  const reports = params.tab === "reports";
+  const stored = readInsights(params);
+  const q = reports ? stored : readInsights({ period: "7d" });
+  const now = new Date();
+  const reportsUrl =
+    stored && Object.keys(params).some((k) => k !== "tab")
+      ? insightsHref(stored, { page: stored.page })
+      : "/admin/dashboard?tab=reports";
   return (
-    <div className="animate-fade-in space-y-6 p-6 md:p-10">
+    <div className="admin-insights mx-auto grid max-w-[1500px] min-w-0 grid-cols-1 gap-5 p-4 sm:p-6 xl:gap-6 xl:p-8">
       <div>
-        <h1
-          className="text-3xl font-medium text-black"
-          style={{ letterSpacing: "-0.02em" }}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h1 className="text-2xl font-bold md:text-3xl">
+            แดชบอร์ดผู้ดูแลระบบ
+          </h1>
+          <span className="inline-flex items-center gap-2 text-sm text-ink-soft">
+            <CalendarDays size={16} aria-hidden />
+            {thaiDay.format(now)}
+          </span>
+        </div>
+        <nav
+          aria-label="มุมมองแดชบอร์ด"
+          className="mt-4 flex gap-3 border-b border-hairline-strong sm:gap-6"
         >
-          ภาพรวมระบบ
-        </h1>
-        <p className="mt-1 text-sm text-ink-soft">
-          {stats.courseCount} วิชาที่ใช้งานอยู่ · {stats.teacherCount} ครู ·{" "}
-          {stats.studentCount} นักเรียน
-        </p>
+          {[
+            {
+              label: "ภาพรวม",
+              icon: LayoutDashboard,
+              href: reportsUrl.replace("tab=reports", "tab=overview"),
+              active: !reports,
+            },
+            {
+              label: "สถิติและรายงาน",
+              icon: ChartColumn,
+              href: reportsUrl,
+              active: reports,
+            },
+          ].map(({ label, icon: Icon, href, active }) => (
+            <Link
+              aria-current={active ? "page" : undefined}
+              className={
+                "inline-flex min-h-12 items-center gap-2 border-b-[3px] px-1 text-sm font-semibold sm:text-base " +
+                (active
+                  ? "border-[var(--ad-primary)] text-[var(--ad-primary)]"
+                  : "border-transparent text-ink-soft hover:text-blue-700")
+              }
+              key={label}
+              href={href}
+            >
+              <Icon aria-hidden size={18} />
+              {label}
+            </Link>
+          ))}
+        </nav>
       </div>
-
-      {/* Operational alerts — only when something needs attention. */}
-      {alerts.length > 0 && (
-        <section
-          className="rounded-2xl bg-red-50/70 p-2 ring-1 ring-red-500/15"
-          aria-label="สิ่งที่ต้องระวัง"
-        >
-          <ul className="divide-y divide-red-500/10">
-            {alerts.map((a) => (
-              <li
-                key={a.key}
-                className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5"
-              >
-                <span className="inline-flex items-center gap-2 text-sm text-red-700">
-                  <AlertTriangle
-                    className="h-4 w-4 shrink-0 text-red-500"
-                    aria-hidden="true"
-                  />
-                  {a.text}
-                </span>
-                <Link
-                  href={a.href}
-                  className="text-xs font-semibold text-red-700 hover:underline"
-                >
-                  {a.label} →
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </section>
+      {!q ? (
+        <div role="alert" className="ad-panel p-6">
+          <h2 className="text-lg font-semibold">ตัวกรองไม่ถูกต้อง</h2>
+          <p className="mt-2 text-ink-soft">
+            กรุณาตรวจวันที่เริ่มต้นและสิ้นสุด รวมถึงประเภทและสถานะที่เลือก
+          </p>
+          <Link className="ad-link" href="/admin/dashboard?tab=reports">
+            ล้างตัวกรองและลองใหม่
+          </Link>
+        </div>
+      ) : (
+        <DashboardBody q={q} now={now} reports={reports} />
       )}
-
-      {/* System KPIs */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <MetricTile
-          icon={Users}
-          label="ครู"
-          value={stats.teacherCount}
-          suffix="คน"
-          href="/admin/teachers"
-          tone="blue"
-        />
-        <MetricTile
-          icon={GraduationCap}
-          label="นักเรียน"
-          value={stats.studentCount}
-          suffix="คน"
-          href="/admin/students"
-          tone="blue"
-        />
-        <MetricTile
-          icon={BookOpen}
-          label="วิชาที่ใช้งานอยู่"
-          value={stats.courseCount}
-          suffix="วิชา"
-          href="/admin/courses"
-        />
-        <MetricTile
-          icon={ScrollText}
-          label="Critical Audit (7 วัน)"
-          value={stats.criticalAuditsLast7d}
-          suffix="รายการ"
-          href="/admin/audit?tier=CRITICAL"
-          tone={stats.criticalAuditsLast7d > 0 ? "red" : "green"}
-        />
-      </div>
-
-      {/* Admin tasks + review surfaces */}
-      <div className="grid gap-4 lg:grid-cols-2">
-        <section className="card p-5">
-          <h2
-            className="text-base font-semibold text-black"
-            style={{ letterSpacing: "-0.01em" }}
-          >
-            จัดการผู้ใช้งาน
-          </h2>
-          <div className="-mx-3 mt-2">
-            <ActionRow
-              href="/admin/users"
-              title="ผู้ใช้งานทั้งหมด"
-              meta="ค้นหาผู้ดูแลระบบ ครู และนักเรียนตามบทบาทและสถานะ"
-              leading={<IconChip icon={<UsersRound className="h-4 w-4" />} />}
-            />
-            <ActionRow
-              href="/admin/teachers/invites"
-              title="เพิ่มหรือนำเข้าครู"
-              meta="ส่งคำเชิญทางอีเมลได้ทั้งรายคนและหลายคนจาก CSV"
-              leading={<IconChip icon={<MailPlus className="h-4 w-4" />} />}
-            />
-            <ActionRow
-              href="/admin/teachers"
-              title="จัดการข้อมูลครู"
-              meta="ดูสถานะบัญชี การเชิญ และข้อมูลครูในระบบ"
-              leading={<IconChip icon={<UsersRound className="h-4 w-4" />} />}
-            />
-          </div>
-        </section>
-
-        <section className="card p-5">
-          <h2
-            className="text-base font-semibold text-black"
-            style={{ letterSpacing: "-0.01em" }}
-          >
-            การตรวจสอบ
-          </h2>
-          <div className="-mx-3 mt-2">
-            <ActionRow
-              href="/admin/audit"
-              title="Audit Log"
-              meta="บันทึกความปลอดภัย · การแก้คะแนน · การลบข้อมูล"
-              leading={<IconChip icon={<ScrollText className="h-4 w-4" />} />}
-            />
-            <ActionRow
-              href="/admin/activity"
-              title="กิจกรรมในระบบ"
-              meta="การบ้าน · เอกสาร · ประกาศ · การเปิดวิชา ของครูทั้งโรงเรียน"
-              leading={<IconChip icon={<Activity className="h-4 w-4" />} />}
-            />
-          </div>
-        </section>
-      </div>
     </div>
   );
 }
 
-function IconChip({ icon }: { icon: React.ReactNode }) {
+async function DashboardBody({
+  q,
+  reports,
+  now,
+}: {
+  q: NonNullable<ReturnType<typeof readInsights>>;
+  reports: boolean;
+  now: Date;
+}) {
+  const period = selectedPeriod(q);
+  const range = bangkokRange(period, now);
+  const dates = range
+    ? thaiDay.formatRange(range.from, new Date(+range.toExclusive - 1))
+    : "ทุกช่วงเวลา";
+  const [school, audit, stats, details] = await Promise.all([
+    getSchoolMetrics(
+      { period, role: q.role, status: q.status, lifecycle: q.lifecycle },
+      now
+    ),
+    getAuditSummary(period, now),
+    !reports ? getAdminStats(now) : null,
+    reports
+      ? getSchoolDetails({
+          ...q,
+          created: q.scope === "created" ? range : null,
+        })
+      : null,
+  ]);
+  const trend = (
+    <CreationTrend
+      bins={trendBins(school.created, range)}
+      q={q}
+      dates={dates}
+      key={insightsHref(q)}
+    />
+  );
+  const log = <AuditPanel audit={audit} dates={dates} />;
+  if (stats)
+    return (
+      <>
+        <OverviewCards stats={stats} />
+        <div className="grid gap-4 xl:grid-cols-[1.65fr_1fr]">
+          {trend}
+          <Shortcuts noTeachers={stats.teacherCount === 0} />
+        </div>
+        {log}
+      </>
+    );
   return (
-    <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-black/[0.05] text-black/60">
-      {icon}
-    </span>
+    <>
+      <ReportFilters q={q} key={insightsHref(q)} />
+      {details && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-lg font-semibold">รายงานภาพรวมโรงเรียน</h2>
+            <p className="text-sm text-ink-soft">
+              สรุปและตารางทุกหน้าตามตัวกรอง
+              {q.view === "users" ? " · ไม่ระบุชื่อผู้ใช้" : ""}
+            </p>
+          </div>
+          <ExportButtons
+            kind="school"
+            query={insightsHref(q).split("?")[1]}
+            version={schoolSnapshot(school, details, audit)}
+          />
+        </div>
+      )}
+      <StatusBars data={school} q={q} />
+      <div className="grid gap-4 xl:grid-cols-[1.5fr_1fr]">
+        {trend}
+        {log}
+      </div>
+      {details && <Records q={q} data={details} dates={dates} />}
+    </>
   );
 }

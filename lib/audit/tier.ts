@@ -21,7 +21,13 @@
  * rather than the per-action Set.
  */
 
-import type { Role } from "@prisma/client";
+import type { AuditLog, Role } from "@prisma/client";
+
+export const PRIVATE_MODERATION = {
+  action: "COMMENT_MODERATED",
+  actorRole: "ADMIN",
+  scope: "PRIVATE",
+} as const;
 
 export type AuditTier = "CRITICAL" | "IMPORTANT" | "VERBOSE";
 
@@ -35,6 +41,8 @@ const CRITICAL: ReadonlySet<string> = new Set([
   // Attaching a new sign-in provider changes who can authenticate as this User.
   "AUTH_PROVIDER_LINKED",
   "USER_LOCKED",
+  "ACCOUNT_SUSPENDED",
+  "ACCOUNT_REACTIVATED",
   "USER_ANONYMIZED",
   "COURSE_MEMBER_REMOVED",
   "SESSION_CANCELLED",
@@ -103,7 +111,7 @@ const IMPORTANT: ReadonlySet<string> = new Set([
   "ANNOUNCEMENT_DELETED",
   // CONTEXT § Comment Moderation — Teacher / Admin × CLASS_WIDE = Important;
   // Admin × PRIVATE escalates to CRITICAL via tierForRow().
-  "COMMENT_MODERATED",
+  PRIVATE_MODERATION.action,
   // Phase 8 — read-side admin audit tools
   "ADMIN_AUDIT_EXPORTED",
   "CLASS_ANALYTICS_EXPORTED",
@@ -130,16 +138,31 @@ export function tierForRow(args: {
   beforeScope?: string | null;
 }): AuditTier {
   if (
-    args.action === "COMMENT_MODERATED" &&
-    args.actorRole === "ADMIN" &&
-    args.beforeScope === "PRIVATE"
+    args.action === PRIVATE_MODERATION.action &&
+    args.actorRole === PRIVATE_MODERATION.actorRole &&
+    args.beforeScope === PRIVATE_MODERATION.scope
   ) {
     return "CRITICAL";
   }
   return tierFor(args.action);
 }
 
-/** Used by the audit viewer filter to restrict by tier via WHERE action IN (…). */
+export function auditRowTier(
+  row: Pick<AuditLog, "action" | "actorRole" | "before">
+) {
+  const { before } = row;
+  const scope =
+    before && typeof before === "object" && !Array.isArray(before)
+      ? before.scope
+      : null;
+  return tierForRow({
+    action: row.action,
+    actorRole: row.actorRole,
+    beforeScope: typeof scope === "string" ? scope : null,
+  });
+}
+
+/** Per-action defaults only; use auditFilters for queries including escalation. */
 export function actionsForTier(tier: AuditTier): readonly string[] {
   if (tier === "CRITICAL") return Array.from(CRITICAL);
   if (tier === "IMPORTANT") return Array.from(IMPORTANT);

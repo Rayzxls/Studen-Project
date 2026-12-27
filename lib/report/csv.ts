@@ -1,6 +1,6 @@
 export type CsvCell = string | number | boolean | null | undefined;
 
-const FORMULA_PREFIX = /^[\t\r ]*[=+\-@]/;
+const FORMULA_PREFIX = /^[\s\p{Cf}]*[=+\-@＝＋－＠]/u;
 
 /**
  * Escape one RFC 4180 cell and neutralize spreadsheet formulas supplied

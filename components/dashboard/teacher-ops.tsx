@@ -257,7 +257,7 @@ function AttendanceStatusBadge({ row }: { row: AttendanceTodayRow }) {
 
 export function ClassHealthBlock({ rows }: { rows: ClassHealthRow[] }) {
   return (
-    <section className="card p-5">
+    <section className="card tw-class-health p-5">
       <SectionHeader title="ภาพรวมรายวิชา" />
       {rows.length === 0 ? (
         <EmptyState

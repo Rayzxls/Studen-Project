@@ -1,34 +1,5 @@
-/**
- * Unit coverage for the PURE helpers inside `lib/dashboard/queries.ts`.
- *
- * The DB-touching queries (currentTerm / getTeacherStats /
- * getStudentStats / getAdminStats) live in the integration tests because
- * they depend on Prisma + seed data. The slot-minute math is pure and
- * tested here.
- *
- * Phase 10A · Q10e.
- */
-
 import { describe, it, expect } from "vitest";
-
-// Re-export the internal helper for testing by re-implementing the same
-// pure shape — the test contract is the formula, not the symbol.
-function slotMinutes(start: string, end: string): number {
-  const parse = (hm: string): number | null => {
-    const parts = hm.split(":");
-    if (parts.length !== 2) return null;
-    const h = Number.parseInt(parts[0]!, 10);
-    const m = Number.parseInt(parts[1]!, 10);
-    if (!Number.isInteger(h) || !Number.isInteger(m)) return null;
-    if (h < 0 || h > 23 || m < 0 || m > 59) return null;
-    return h * 60 + m;
-  };
-  const s = parse(start);
-  const e = parse(end);
-  if (s === null || e === null) return 0;
-  const diff = e - s;
-  return diff > 0 ? diff : 0;
-}
+import { slotMinutes } from "@/lib/dashboard/dates";
 
 describe("slotMinutes (TimetableSlot duration helper)", () => {
   it("computes 90 minutes for a 13:30..15:00 slot", () => {

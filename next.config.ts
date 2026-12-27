@@ -2,6 +2,13 @@ import type { NextConfig } from "next";
 import { withSentryConfig } from "@sentry/nextjs";
 
 const nextConfig: NextConfig = {
+  serverExternalPackages: ["pdfkit"],
+  outputFileTracingIncludes: {
+    "/api/dashboard/export": [
+      "./node_modules/@expo-google-fonts/sarabun/400Regular/*.ttf",
+      "./node_modules/@expo-google-fonts/sarabun/600SemiBold/*.ttf",
+    ],
+  },
   distDir: process.env.NEXT_DIST_DIR ?? ".next",
   images: {
     // Allow a higher-quality variant for crisp hero art (e.g. the landing

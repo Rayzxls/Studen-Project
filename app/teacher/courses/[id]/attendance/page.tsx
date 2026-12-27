@@ -6,6 +6,7 @@ import { getCourseOfferingForTeacher } from "@/lib/course/queries";
 import { listSessions } from "@/lib/attendance/session";
 import { listTimetableSlots } from "@/lib/attendance/timetable";
 import { getAttendanceSummaryForTeacher } from "@/lib/attendance/queries";
+import { attendanceSummary as summarizeAttendance } from "@/lib/attendance/metrics";
 import { formatSessionHeader, todayInBangkok } from "@/lib/attendance/format";
 import { CourseShell } from "@/components/course/course-shell";
 import {
@@ -104,18 +105,11 @@ export default async function AttendanceListPage({ params }: PageProps) {
                 <tbody>
                   {attendanceSummary.rows.map((enrollment) => {
                     const counts = enrollment.counts;
-                    const marked =
-                      counts.PRESENT +
-                      counts.LATE +
-                      counts.EXCUSED +
-                      counts.ABSENT;
-                    const notMarked = Math.max(activeSessionCount - marked, 0);
-                    const attendanceRate =
-                      marked > 0
-                        ? Math.round(
-                            ((counts.PRESENT + counts.LATE) / marked) * 100
-                          )
-                        : null;
+                    const {
+                      marked,
+                      notMarkedYet,
+                      roundedRate: attendanceRate,
+                    } = summarizeAttendance(counts, activeSessionCount);
 
                     return (
                       <tr key={enrollment.enrollmentId}>
@@ -138,7 +132,7 @@ export default async function AttendanceListPage({ params }: PageProps) {
                           {counts.ABSENT}
                         </td>
                         <td className="text-right text-sm text-ink-soft">
-                          {notMarked}
+                          {notMarkedYet}
                         </td>
                         <td className="text-right text-sm">{marked}</td>
                         <td className="text-right text-sm font-semibold text-black">

@@ -116,3 +116,30 @@ it("does not count a pending review as a published grade, including zero", () =>
   expect(r.distribution.find((d) => d.grade === 4)?.percent).toBe(100);
   expect(r.distribution.find((d) => d.grade === 0)?.count).toBe(0);
 });
+
+it("uses only real published grades for the dashboard and explains the denominator", () => {
+  const b = sample("PUBLISHED");
+  const active = b.rows[0];
+  b.rows.push(
+    { ...active, enrollmentId: "zero", officialGrade: 0, entries: [] },
+    { ...active, enrollmentId: "review", reviewing: true, officialGrade: null },
+    { ...active, enrollmentId: "former", removedAt: new Date() }
+  );
+  const r = gradeReport(b);
+  expect(r.official).toMatchObject({ active: 3, graded: 2, excluded: 1 });
+  expect(r.official.distribution.find((d) => d.grade === 0)).toMatchObject({
+    count: 1,
+    percent: 50,
+  });
+  expect(r.official.distribution).toEqual(r.distribution);
+  for (const state of ["PENDING", "WITHDRAWN"]) {
+    const draft = gradeReport(sample(state));
+    expect(draft.official).toMatchObject({ active: 1, graded: 0, excluded: 1 });
+    expect(
+      draft.official.distribution.every(
+        (d) => d.count === 0 && d.percent === null
+      )
+    ).toBe(true);
+    expect(draft.distribution.find((d) => d.grade === 4)?.count).toBe(1);
+  }
+});

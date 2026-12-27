@@ -2,80 +2,54 @@
 
 import { useEffect, useRef, useState } from "react";
 
-/**
- * useCountUp — animates a number from 0 to `target` on mount and on every
- * subsequent target change. Used by dashboard KPI cards (ADR-0028 § 6).
- *
- * Honours `prefers-reduced-motion: reduce` by snapping to the final value
- * immediately. The default 600ms duration sits in the spring-large band —
- * feedback motion, not ambient.
- *
- * The curve is ease-out-quart, which front-loads progress so the number
- * reaches readable territory quickly and decelerates at the end — feels
- * snappy rather than slow on dashboards.
- *
- * Note: when `target` changes mid-animation, the animation restarts from
- * `from` (default 0). Dashboards rarely retarget mid-animation, so the
- * simpler restart-from-zero matches the typical use without ref bookkeeping.
- */
 export interface UseCountUpOptions {
-  /** Animation duration in ms. Default 600ms. */
   duration?: number;
-  /** Starting value each animation cycle. Default 0. */
+  /** Optional start for subsequent changes; otherwise use the previous value. */
   from?: number;
 }
 
-function prefersReducedMotion(): boolean {
-  if (typeof window === "undefined") return false;
-  return !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-}
-
+/** Render the measured KPI on both server and first client paint. Only animate
+ * subsequent updates: media preferences cannot safely determine SSR markup. */
 export function useCountUp(
   target: number,
-  options: UseCountUpOptions = {}
+  { duration = 600, from }: UseCountUpOptions = {}
 ): number {
-  const { duration = 600, from = 0 } = options;
-  // Initial value depends on motion preference — derived at mount.
-  const [value, setValue] = useState<number>(() =>
-    prefersReducedMotion() ? target : from
-  );
-  const rafRef = useRef<number | null>(null);
-
+  const [value, setValue] = useState(target);
+  const current = useRef(target);
   useEffect(() => {
-    if (typeof window === "undefined") return;
-    if (prefersReducedMotion()) {
-      // Snap to the new target on subsequent target changes. The setState
-      // here IS the animation surface, not a derived-state ping-pong.
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setValue(target);
+    if (current.current === target) return;
+    const preference = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+    let frame: number | undefined;
+    function show(next: number) {
+      current.current = next;
+      setValue(next);
+    }
+    const finish = () => {
+      if (frame !== undefined) cancelAnimationFrame(frame);
+      show(target);
+    };
+    if (preference?.matches || duration <= 0 || !window.requestAnimationFrame) {
+      finish();
       return;
     }
-
-    let startTime: number | null = null;
+    const start = from ?? current.current;
+    const at = performance.now();
     const tick = (now: number) => {
-      if (startTime === null) startTime = now;
-      const elapsed = now - startTime;
-      const t = Math.min(1, elapsed / duration);
-      // ease-out-quart — front-loaded, decelerates at the end.
-      const eased = 1 - Math.pow(1 - t, 4);
-      const next = from + (target - from) * eased;
-       
-      setValue(next);
-      if (t < 1) {
-        rafRef.current = window.requestAnimationFrame(tick);
-      } else {
-         
-        setValue(target);
-        rafRef.current = null;
+      const t = Math.max(0, Math.min(1, (now - at) / duration));
+      if (t === 1) {
+        show(target);
+        return;
       }
+      show(start + (target - start) * (1 - Math.pow(1 - t, 4)));
+      frame = requestAnimationFrame(tick);
     };
-
-    rafRef.current = window.requestAnimationFrame(tick);
+    frame = requestAnimationFrame(tick);
+    preference?.addEventListener?.("change", finish);
     return () => {
-      if (rafRef.current !== null) window.cancelAnimationFrame(rafRef.current);
+      if (frame !== undefined) cancelAnimationFrame(frame);
+      preference?.removeEventListener?.("change", finish);
     };
-  }, [target, duration, from]);
-
+  }, [target, from, duration]);
   return value;
 }
 

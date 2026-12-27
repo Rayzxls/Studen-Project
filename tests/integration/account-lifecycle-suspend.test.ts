@@ -91,7 +91,7 @@ describe("Prisma account lifecycle port", () => {
 
     const suspended = await db.user.findUniqueOrThrow({
       where: { id: targetUserId },
-      select: { accountStatus: true, isActive: true },
+      select: { accountStatus: true, isActive: true, sessionVersion: true },
     });
     const revokedSession = await db.userSession.findUniqueOrThrow({
       where: { id: sessionId },
@@ -100,6 +100,7 @@ describe("Prisma account lifecycle port", () => {
     expect(suspended).toEqual({
       accountStatus: "SUSPENDED",
       isActive: false,
+      sessionVersion: 1,
     });
     expect(revokedSession.revokedAt).not.toBeNull();
 
@@ -116,7 +117,7 @@ describe("Prisma account lifecycle port", () => {
 
     const active = await db.user.findUniqueOrThrow({
       where: { id: targetUserId },
-      select: { accountStatus: true, isActive: true },
+      select: { accountStatus: true, isActive: true, sessionVersion: true },
     });
     const lifecycleEvents = await db.accountLifecycleEvent.findMany({
       where: { targetUserId },
@@ -129,7 +130,11 @@ describe("Prisma account lifecycle port", () => {
       select: { action: true, reason: true },
     });
 
-    expect(active).toEqual({ accountStatus: "ACTIVE", isActive: true });
+    expect(active).toEqual({
+      accountStatus: "ACTIVE",
+      isActive: true,
+      sessionVersion: 2,
+    });
     expect(lifecycleEvents).toEqual([
       {
         fromStatus: "ACTIVE",

@@ -1,0 +1,208 @@
+.dh-more {
+  margin-top: 1.25rem;
+}
+.dh-more summary {
+  color: var(--tw-brand);
+  font-weight: 600;
+  padding: 0.8rem 0.25rem;
+  min-height: 44px;
+}
+.dh-more .tw-day {
+  margin-top: 0.25rem;
+  align-items: start;
+}
+.sd-columns,
+.sd-columns > div,
+.sd-overview,
+.sd-grades {
+  display: grid;
+  gap: 1.15rem;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+}
+.sd-banner {
+  display: grid;
+  gap: 1.25rem;
+  align-items: center;
+  border: 1px solid
+    color-mix(in srgb, var(--tw-brand) 15%, var(--color-surface));
+  border-radius: 1.25rem;
+  padding: 1.5rem clamp(1.2rem, 2.6vw, 2.25rem);
+  background: linear-gradient(
+    107deg,
+    color-mix(in srgb, var(--tw-brand) 8%, var(--color-surface)),
+    color-mix(in srgb, var(--tw-teal) 9%, var(--color-surface))
+  );
+}
+.sd-banner h2 {
+  font-weight: 700;
+  font-size: clamp(1.5rem, 2vw, 2rem);
+  margin-top: 0.25rem;
+}
+.sd-banner p {
+  font-size: 0.93rem;
+  color: var(--tw-brand);
+  font-weight: 600;
+}
+.sd-mascot {
+  display: none;
+}
+.sd-next {
+  display: grid;
+  gap: 0.4rem;
+  padding: 1.1rem;
+  border-radius: 1rem;
+  background: var(--color-surface);
+}
+.sd-next strong {
+  font-size: 1.08rem;
+}
+.sd-next span {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.9rem;
+  color: var(--tw-brand);
+  font-weight: 600;
+}
+.sd-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+  margin-top: 0.8rem;
+}
+.sd-links a {
+  padding: 0.6rem 0.9rem;
+  border-radius: 0.8rem;
+  background: var(--color-surface);
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  font-weight: 600;
+  font-size: 0.92rem;
+}
+.sd-next:hover,
+.sd-links a:hover {
+  box-shadow: 0 0 0 2px var(--tw-brand);
+}
+.sd-copy,
+.sd-time {
+  display: grid;
+  gap: 0.2rem;
+  min-width: 0;
+}
+.sd-copy span,
+.sd-time span,
+.sd-empty,
+.sd-grades dt {
+  font-size: 0.9rem;
+  color: var(--tw-secondary);
+}
+.sd-empty {
+  padding: 1rem 0;
+  border-top: 1px solid var(--color-hairline);
+}
+.sd-tags {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.45rem;
+}
+.sd-task,
+.sd-class {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+.sd-class {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+.sd-class svg,
+.sd-arrow {
+  color: var(--tw-brand);
+}
+.sd-time {
+  border-right: 2px solid var(--tw-brand);
+  padding-right: 0.8rem;
+}
+.sd-grades > div {
+  display: grid;
+  gap: 0.4rem;
+  background: var(--color-bg);
+  padding: 1rem 1.15rem;
+  border-radius: 0.9rem;
+}
+.sd-grades dd {
+  color: var(--tw-brand);
+  font-size: 1.6rem;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+#student-records td:first-child {
+  min-width: 10rem;
+}
+.student-workspace :is(.sd-mark, .sd-task) .tw-badge {
+  white-space: normal;
+}
+.dashboard-workspace :is(a, button, input, select, summary, [id]) {
+  scroll-margin-block: 6rem;
+}
+@media (min-width: 700px) {
+  .sd-banner {
+    grid-template-columns: 1fr minmax(14rem, 36%);
+  }
+  .sd-grades {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (min-width: 960px) {
+  .sd-columns {
+    grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr);
+  }
+  .sd-banner {
+    grid-template-columns: 1fr minmax(15rem, 32%) auto;
+  }
+  .sd-mascot {
+    display: block;
+    grid-column: 3;
+    max-height: 9.5rem;
+    object-fit: contain;
+  }
+}
+@media (max-width: 699px) {
+  .sd-task {
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 0.55rem;
+  }
+  .sd-tags {
+    grid-area: 2 / 1;
+    justify-content: flex-start;
+  }
+  .sd-arrow {
+    grid-area: 1 / 2 / 3;
+  }
+  .sd-mark {
+    flex-wrap: wrap;
+  }
+  .sd-banner {
+    padding: 1.1rem;
+  }
+  .sd-links a {
+    font-size: 0.88rem;
+    padding: 0.45rem 0.6rem;
+  }
+  .sd-grades {
+    gap: 0.6rem;
+  }
+  .sd-grades > div {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+  }
+  .sd-grades dd {
+    font-size: 1.2rem;
+  }
+}

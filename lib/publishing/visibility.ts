@@ -98,6 +98,12 @@ export function canReschedule(
 }
 
 export const activeAssignment = { cancelledAt: null, deletedAt: null } as const;
+
+/** Keep manual and quiz items, omit cancelled/deleted assignment points. */
+export const activeScoreItem = {
+  OR: [{ assignment: null }, { assignment: activeAssignment }],
+};
+
 export function studentAssignment(now = new Date()) {
   return { ...activeAssignment, AND: publishedWhere("STUDENT", now) };
 }

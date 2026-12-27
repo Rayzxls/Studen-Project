@@ -17,6 +17,8 @@ vi.mock("@/lib/db/client", () => ({
 }));
 
 import { getAdminStats } from "@/lib/dashboard/queries";
+import { directoryWhere } from "@/lib/admin/user-directory";
+import { auditFilters } from "@/lib/audit/filters";
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -38,10 +40,24 @@ describe("getAdminStats account visibility", () => {
       where: { archivedAt: null },
     });
     expect(mocks.countTeachers).toHaveBeenCalledWith({
-      where: { user: { deletedAt: null } },
+      where: { user: directoryWhere({ search: "", role: "TEACHER" }) },
     });
     expect(mocks.countStudents).toHaveBeenCalledWith({
-      where: { anonymized: false, user: { deletedAt: null } },
+      where: { user: directoryWhere({ search: "", role: "STUDENT" }) },
+    });
+  });
+
+  it("links to the exact critical filter counted at midnight Bangkok on Feb 1", async () => {
+    const stats = await getAdminStats(new Date("2026-01-31T17:00:00Z"));
+    const url = new URL(stats.criticalAuditHref, "https://example.test");
+    expect(url.pathname).toBe("/admin/audit");
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      tier: "CRITICAL",
+      from: "2026-01-26T00:00",
+      to: "2026-02-01T23:59",
+    });
+    expect(mocks.countAudits).toHaveBeenCalledWith({
+      where: auditFilters(url.searchParams)?.where,
     });
   });
 });

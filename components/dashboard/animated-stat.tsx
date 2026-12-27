@@ -3,9 +3,8 @@
 import { useCountUp, formatCountUp } from "@/lib/hooks/use-count-up";
 
 /**
- * AnimatedStat — renders a KPI value that counts up from 0 on mount via
- * the useCountUp rAF hook. Respects prefers-reduced-motion (snaps to
- * target) and SSR (returns target immediately on first paint).
+ * Render the actual KPI on first paint and animate changes unless reduced
+ * motion is enabled. Keep the initial HTML independent of client preferences.
  *
  * Pairs with .stat-value or any heading where the static number used to
  * appear. The wrapping element controls font size + colour; this client
